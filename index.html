@@ -10,7 +10,7 @@
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <script>
 /* App del capataz: las llamadas al servidor van por internet al Apps Script; lo leído queda guardado para abrir sin señal */
-window.APPWEB={api:"https://script.google.com/macros/s/AKfycbxM0Yk9L5iBnFfpaANKLpM6s4wsS51zNmCE58cOTn4eI30i6F-8ZQA1-RQ8OhG68pdwAg/exec",v:"v23",off:false,offT:0};
+window.APPWEB={api:"https://script.google.com/macros/s/AKfycbxM0Yk9L5iBnFfpaANKLpM6s4wsS51zNmCE58cOTn4eI30i6F-8ZQA1-RQ8OhG68pdwAg/exec",v:"v24",off:false,offT:0};
 (function(){var KEEP={estado:1,cargarMio:1,basesAlcance:1,aprendizajeLeer:1},DB=null;
 function idb(){if(!DB)DB=new Promise(function(res,rej){try{var r=indexedDB.open("ro-app",1);r.onupgradeneeded=function(){r.result.createObjectStore("kv")};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}}catch(e){rej(e)}});return DB}
 function kvSet(k,v){return idb().then(function(db){return new Promise(function(res){var t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=res;t.onabort=res})}).catch(function(){})}
@@ -434,7 +434,7 @@ var STORE={cfg:{},reps:{},loaded:false},SENT={},Q={cfg:{},reps:{}},busy=false,ti
 var LOCAL=/borrador|^mix-|^ui-/;
 function vol(r){var c={};for(var k in r)if(k!=="estado"&&k!=="firmas"&&k!=="actualizado"&&k!=="firmadoEn"&&k!=="_aviso"&&k!=="__sig")c[k]=r[k];return JSON.stringify(c)}
 function ingest(d){STORE.cfg=d.cfg||{};STORE.reps={};SENT={};Object.keys(REPK).map(function(a){return REPK[a]}).concat([PRU,SFK,BLK]).forEach(function(k){var l=(d.reps&&d.reps[k])||[];STORE.reps[k]=l;SENT[k]={};l.forEach(function(r){SENT[k][r.id]=vol(r)})});aplicarPend();STORE.loaded=true;pruTile();firmaTiles()}
-function loadAll(){return run("cargarMio",TOK,appCap(),appRol()).then(function(s){ingest(JSON.parse(s));badge();NOSES=false;appOff();if(pending())sched(300);return true})}
+function loadAll(){return run("cargarMio",TOK,appCap(),appRol()).then(function(s){ingest(JSON.parse(s));badge();NOSES=false;appOff();appPrecarga();if(pending())sched(300);return true})}
 /* sin señal: se sigue con lo ya cargado */
 function loadSoft(){return loadAll().catch(function(e){if(STORE.loaded&&netErr(e)){fails=Math.max(fails,1);setSync();if(!window.__offAviso){window.__offAviso=1;toast("📴 Sin señal: se trabaja con los datos ya cargados. Lo que guardes se sube solo al volver internet.","",4000)}return true}throw e})}
 function lsl(){try{return window.localStorage}catch(e){return null}}
@@ -956,7 +956,7 @@ if(ps.length<2)return{t:t,segs:[w]};return{t:t,segs:ps.map(uno)}})})},
 aprender:function(pares,meta){if(window.TESTMODE||!pares||!pares.length)return;var cap=String((meta&&meta.capataz)||"");
 var ps=pares.map(function(p){return{k:memKey(p.t),t:String(p.t||""),c:String(p.c||"")||"EMER",d:String(p.d||""),rv:p.rv||"",sug:String(p.sug||""),n:p.n?1:0,cap:cap}}).filter(function(p){return p.k&&(p.c==="EMER"||/^\d{1,2}\.\d{1,3}$/.test(p.c))});if(!ps.length)return;
 var cq=capK(cap);ps.forEach(function(p){var e=MEM.l.filter(function(x){return cq?memBase(x)===p.k&&memDe(x)===cq:x.k===p.k})[0];if(e){p.k=e.k;e.v=e.c===p.c?(e.v||1)+1:1;e.c=p.c;e.d=p.d;e.t=p.t;e._t=null;e.cap=cap;e.f=ahoraTxt()}else{if(cq)p.k=p.k+"|"+cq;MEM.l.push({k:p.k,t:p.t,c:p.c,d:p.d,v:1,cap:cap,f:ahoraTxt()})}});
-var all=MEMQ.concat(ps);MEMQ=[];run("aprenderGuardar",TOK,JSON.stringify({pares:all})).then(function(){},function(){MEMQ=all.concat(MEMQ).slice(-300)})}};
+var all=MEMQ.concat(ps);MEMQ=[];run("aprenderGuardar",TOK,JSON.stringify({pares:all})).then(function(){appMemGuardar()},function(){MEMQ=all.concat(MEMQ).slice(-300);appMemGuardar()})}};
 
 /* ── Administración: firma digital ── */
 function fdAdm(){$("fdOn").checked=firmaOn();$("fdErr").textContent="";$("fdMsg").textContent=firmaOn()?"Activada: la portada muestra el informe con firma y «Firma para Reporte Trabajos».":"Desactivada: la portada muestra el informe sin firma.";fdRender()}
@@ -1158,6 +1158,14 @@ window.addEventListener("appinstalled",function(){var b=$("appInst");if(b)b.hidd
 setTimeout(appInst,2500);
 /* funcionar sin internet: service worker */
 if("serviceWorker" in navigator){var hadCtl=!!navigator.serviceWorker.controller;navigator.serviceWorker.register("sw.js").then(function(r){r.addEventListener("updatefound",function(){var w=r.installing;if(w)w.addEventListener("statechange",function(){if(w.state==="activated"&&hadCtl)toast("✓ Hay una versión nueva de la app: ciérrala y ábrela de nuevo para usarla.","ok",9000)})})}).catch(function(){})}
+/* IA sin señal: las Bases Técnicas y lo aprendido de cada capataz quedan en el celular; lo aprendido sin señal se envía al volver */
+function appMemGuardar(){try{localStorage.setItem("ro:memq",JSON.stringify(MEMQ))}catch(e){}
+try{APPKV.set("aprendizajeLeer",{t:Date.now(),v:JSON.stringify({m:MEM.l.map(function(e){return[e.k,e.t,e.c,e.d,e.v,e.cap,e.f]}),st:MEM.st||{}})})}catch(e){}}
+try{var _mq=JSON.parse(localStorage.getItem("ro:memq")||"[]");if(Array.isArray(_mq)&&_mq.length)MEMQ=_mq.concat(MEMQ).slice(-300)}catch(e){}
+var APPPRE=0;function appPrecarga(){if(APPWEB.off||!TOK||Date.now()-APPPRE<600000)return;APPPRE=Date.now();
+basesCargar().catch(function(){});memCargar().then(function(){MEMT=Date.now()},function(){});
+if(MEMQ.length){var all=MEMQ;MEMQ=[];run("aprenderGuardar",TOK,JSON.stringify({pares:all})).then(function(){appMemGuardar()},function(){MEMQ=all.concat(MEMQ).slice(-300);appMemGuardar()})}}
+window.addEventListener("online",function(){APPPRE=0});
 appBar();
 /* inicio */
 if(TOK){views("vHome");$("hoyTxt").textContent=larga(hoy());loadAll().catch(function(){gate()})}else gate();
