@@ -1,0 +1,30 @@
+{
+ "name": "Informes y Bloc de notas — Operaciones",
+ "short_name": "Informes",
+ "description": "Informe diario de actividades y bloc de notas del capataz. Funciona sin señal y se sube solo a la base central.",
+ "lang": "es",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#eef1f5",
+ "theme_color": "#1b3f6b",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
