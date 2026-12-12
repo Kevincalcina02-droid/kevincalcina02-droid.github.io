@@ -6,4 +6,4 @@ App instalable (Android, iPhone y PC) con el **Informe diario de actividades** y
 - Cada capataz elige su nombre una vez y ve **sus** notas e informes, hechos en cualquier celular o PC.
 - Instalar: abrir el enlace en Chrome → menú ⋮ → «Instalar aplicación» (iPhone: Safari → Compartir → «Agregar a inicio»).
 
-Generado a partir del servidor «Reportes de Operaciones». Versión v22.
+Generado a partir del servidor «Reportes de Operaciones». Versión v23.
