@@ -1,7 +1,7 @@
 {
- "name": "Informes y Bloc de notas — Operaciones",
- "short_name": "Informes",
- "description": "Informe diario de actividades y bloc de notas del capataz. Funciona sin señal y se sube solo a la base central.",
+ "name": "Bloc de notas — Operaciones",
+ "short_name": "Bloc de notas",
+ "description": "Bloc de notas del capataz. Funciona sin señal y lo enviado llega solo a la página central.",
  "lang": "es",
  "start_url": "./",
  "scope": "./",
