@@ -4,7 +4,7 @@
  * - Las carpetas quedan guardadas en el teléfono y se abren sin señal.
  * - Los papeles diarios se guardan primero en el teléfono y se envían solos cuando hay conexión. */
 'use strict';
-const VER_APP = 'v1';
+const VER_APP = 'v2';
 const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,7 +79,7 @@ function pintarPersonas() {
 }
 function pedirRut(i) {
   const p = S.personas[i];
-  modal(`<h3 style="margin-top:0">Hola, ${esc(corto(p.n))}</h3><p class="muted sm">Para confirmar que eres tú, escribe tu RUT. La sesión queda abierta en este teléfono hasta que la cierres.</p>
+  modal(`<h3 style="margin-top:0">Hola, ${esc(corto(p.n))}</h3><p class="muted sm">Para confirmar que eres tú, escribe tu RUT. Cada ingreso queda registrado. La sesión queda abierta en este teléfono hasta que la cierres.</p>
     <label class="l">Tu RUT</label><input id="lgR" placeholder="12.345.678-9" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
     <div class="fila" style="margin-top:14px"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><span class="sp"></span><button class="btn" id="lgB" onclick="entrar(${i})">Entrar</button></div>`);
   const r = $('#lgR'); r.focus(); r.onkeydown = e => { if (e.key === 'Enter') entrar(i); };
@@ -87,7 +87,8 @@ function pedirRut(i) {
 async function entrar(i) {
   const p = S.personas[i], rut = $('#lgR').value.trim();
   if (rut.replace(/[^0-9kK]/g, '').length < 7) return toast('Escribe tu RUT completo, con dígito verificador.', true);
-  const r = await cargando('#lgB', () => api('app_entrar', { nombre: p.n, rut: rut })); if (!r) return;
+  const u = navigator.userAgent, equipo = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'PC Windows' : /Mac/.test(u) ? 'Mac' : 'Otro';
+  const r = await cargando('#lgB', () => api('app_entrar', { nombre: p.n, rut: rut, equipo: equipo })); if (!r) return;
   cerrarModal(); guardarSesion({ t: r.t, yo: r.yo, razon: r.razon });
   S.tab = 'carpeta'; S.base = null; S.arm = null; S.dia = null; inicio();
   toast('Bienvenido, ' + corto(r.yo.nombre));
