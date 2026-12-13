@@ -1,16 +1,21 @@
 /* Selector entre las dos apps del sitio:
  *   · Operaciones (Bloc de notas)  → esta raíz (/)
  *   · Prevención (carpeta y papeles diarios) → /prevencion/
- * Solo aparece al abrir el Bloc de notas en un teléfono donde también se usa Prevención (hay sesión de Prevención).
+ * Solo aparece al abrir el Bloc de notas en un teléfono donde también se usa Prevención (hay sesión de Prevención)
+ * y Prevención no está instalada como app propia (si lo está, cada una se abre desde su ícono).
  * Si se usa una sola, se abre esa directo. Cada app guarda y envía sus datos por separado: este archivo solo
  * muestra la elección, no lee ni toca los datos de ninguna de las dos. */
 (function () {
   try {
+    /* el Bloc de notas vive en /index.html (su alcance es solo esa página, para no tomar /prevencion/) */
+    if (/\/$/.test(location.pathname)) { location.replace(location.pathname + 'index.html' + location.search + location.hash); return; }
     var q = new URLSearchParams(location.search);
     if (q.get('app') === 'ops') { sessionStorage.setItem('sel:ok', '1'); return; }   /* viene desde Prevención: Operaciones directo */
     if (sessionStorage.getItem('sel:ok')) return;                                        /* ya eligió en esta apertura */
     var prev = null; try { prev = JSON.parse(localStorage.getItem('prev.ses') || 'null'); } catch (e) { }
     if (!prev || !prev.t) return;                                                        /* no usa Prevención: Operaciones como siempre */
+    var inst = Number(localStorage.getItem('prev.instalada') || 0);
+    if (inst && Date.now() - inst < 30 * 864e5) return;                                  /* Prevención tiene su propio ícono: cada app por su lado */
     var nombre = (prev.yo && prev.yo.nombre ? String(prev.yo.nombre).split(' ')[0] : '');
     var css = document.createElement('style');
     css.textContent = '#selApp{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:20px;background:#eef2f6;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#14202e}'

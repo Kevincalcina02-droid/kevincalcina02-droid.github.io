@@ -4,7 +4,7 @@
  * - Las carpetas quedan guardadas en el teléfono y se abren sin señal.
  * - Los papeles diarios se guardan primero en el teléfono y se envían solos cuando hay conexión. */
 'use strict';
-const VER_APP = 'v3';
+const VER_APP = 'v4';
 const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,7 +54,7 @@ async function vEntrar(msg) {
   $('#hd').hidden = true; $('#nav').hidden = true;
   S.login = S.login || { g: 'CAPATAZ', t: localStorage.getItem('prev.turno') || '', q: '' };
   main(`<div class="hero centro"><img src="logo.png" alt=""><h2>Prevención · Carpeta y papeles diarios</h2><p class="muted sm" style="margin-top:-4px">Para capataces, operadores y operadores robóticos</p></div>
-    ${msg ? `<div class="aviso">${esc(msg)}</div>` : ''}
+    ${msg ? `<div class="aviso">${esc(msg)}</div>` : ''}<div class="slotInst">${htmlInstalar()}</div>
     <div class="box"><b>¿Quién eres?</b><p class="muted sm" style="margin:2px 0 10px">Elige tu turno y tu cargo, y busca tu nombre. Después confirmas con tu RUT.</p>
       <label class="l" style="margin-top:0">Turno</label><div class="chips" id="lgT"></div>
       <label class="l">Cargo</label><div class="chips" id="lgG">${Object.keys(GRUPOS).map(g => `<button type="button" class="chip ${S.login.g === g ? 'on' : ''}" onclick="S.login.g='${g}';pintarPersonas()">${GRUPOS[g][0]} ${GRUPOS[g][2]}</button>`).join('')}</div>
@@ -98,7 +98,8 @@ function menu() {
   modal(`<h3 style="margin-top:0">${GRUPOS[y.grupo][0]} ${esc(y.nombre)}</h3><p class="muted sm" style="margin-top:-6px">${esc(y.cargo)}${y.area ? ' · ' + esc(y.area) : ''}${y.turno ? ' · Turno ' + esc(y.turno) : ''}<br>RUT ${esc(fmtRut(y.rut))}</p>
     <p class="sm" id="mEsp"><span class="carg"></span> Calculando espacio usado…</p>
     <p class="muted sm">App ${VER_APP}. ${esc(S.ses.razon || '')}</p>
-    ${usaOperaciones() ? '<button class="btn sec" style="width:100%;margin-top:6px" onclick="location.href=\'../?app=ops\'">📝 Abrir Operaciones (Bloc de notas)</button>' : ''}
+    ${!standalone() ? '<button class="btn sec" style="width:100%;margin-top:6px" onclick="cerrarModal();try{localStorage.removeItem(\'prev.inst-no\')}catch(e){};ir(\'carpeta\');setTimeout(()=>{if(DIP)instalar();else toast(\'Sigue las instrucciones del recuadro «Instala Prevención».\')},300)">📲 Instalar esta app</button>' : ''}
+    ${usaOperaciones() ? '<button class="btn sec" style="width:100%;margin-top:6px" onclick="location.href=\'../index.html?app=ops\'">📝 Abrir Operaciones (Bloc de notas)</button>' : ''}
     <div class="fila" style="margin-top:12px"><button class="btn sec" onclick="location.reload()">🔄 Actualizar app</button><span class="sp"></span><button class="btn peligro" onclick="pedirSalir()">Cerrar sesión</button></div>`);
   espacioMio().then(t => { const e = $('#mEsp'); if (e) e.textContent = 'Tus carpetas guardadas en este teléfono: ' + (t ? tam(t) : 'ninguna') + '.'; });
 }
@@ -136,7 +137,7 @@ function ir(t) {
 /* =================== CARPETA =================== */
 async function vCarpeta() {
   const y = S.ses.yo, cap = y.grupo === 'CAPATAZ';
-  main(`<h2>📂 ${cap ? 'Carpeta de cuadrilla' : 'Mi carpeta'}</h2>
+  main(`<div class="slotInst">${htmlInstalar()}</div><h2>📂 ${cap ? 'Carpeta de cuadrilla' : 'Mi carpeta'}</h2>
     <p class="muted sm" style="margin-top:-6px">${cap ? 'Elige a tu cuadrilla y los procedimientos: se baja el procedimiento, las pruebas, las difusiones y los certificados de cada uno, y queda guardado en este teléfono.' : 'Elige los procedimientos: se baja el procedimiento, tu prueba, tu difusión y tus certificados, y queda guardado en este teléfono.'}</p>
     <button class="btn grande" onclick="nuevaCarpeta()">＋ Armar carpeta nueva</button>
     <p class="muted sm centro" id="cRedTxt" ${navigator.onLine ? 'hidden' : ''}>Para armar una carpeta nueva necesitas señal. Las guardadas se abren sin señal.</p>
@@ -571,6 +572,24 @@ async function quitarMio(id) {
   const k = 'mios:' + S.ses.yo.rut, m = await dbGet('kv', k); if (m) { m.lista = m.lista.filter(x => x.id !== id); await dbPut('kv', m, k); }
   toast('Documento quitado'); pintarMios();
 }
+
+/* =================== instalar la app (ícono propio, separada del Bloc de notas) =================== */
+let DIP = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); DIP = e; pintarInstalar(); });
+window.addEventListener('appinstalled', () => { DIP = null; try { localStorage.setItem('prev.instalada', String(Date.now())); } catch (e) { } pintarInstalar(); toast('Listo: ábrela desde su ícono «Prevención».'); });
+if (standalone()) try { localStorage.setItem('prev.instalada', String(Date.now())); } catch (e) { }   /* el Bloc de notas ya no pregunta: cada app tiene su ícono */
+function htmlInstalar() {
+  if (standalone()) return '';
+  let no = false; try { no = localStorage.getItem('prev.inst-no') === '1'; } catch (e) { }
+  if (no && !DIP) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
+  return `<div class="info"><b>📲 Instala Prevención en este teléfono</b><div class="sm" style="margin:2px 0 8px">${DIP ? 'Queda con su propio ícono, separada del Bloc de notas, y abre sin señal.' : ios ? 'En Safari toca Compartir ⬆️ y luego «Agregar a inicio».' : 'En Chrome abre el menú ⋮ y elige «Instalar aplicación» (o «Agregar a pantalla principal»).'}</div>
+    <div class="fila">${DIP ? '<button class="btn chico" onclick="instalar()">Instalar</button>' : ''}<button class="btn sec chico" onclick="noInstalar()">Ahora no</button></div></div>`;
+}
+function pintarInstalar() { document.querySelectorAll('.slotInst').forEach(e => { e.innerHTML = htmlInstalar(); }); }
+async function instalar() { const p = DIP; DIP = null; if (!p) return; p.prompt(); try { await p.userChoice; } catch (e) { } pintarInstalar(); }
+function noInstalar() { try { localStorage.setItem('prev.inst-no', '1'); } catch (e) { } pintarInstalar(); }
 
 /* =================== arranque =================== */
 window.addEventListener('online', () => { marcarRed(true); const t = $('#cRedTxt'); if (t) t.hidden = true; enviar(); if (S.tab === 'diarios') refrescarMios(); });
