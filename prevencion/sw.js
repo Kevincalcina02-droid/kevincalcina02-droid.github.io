@@ -1,6 +1,6 @@
 /* Prevención MINSPA · app de terreno: abre sin internet y envía los papeles pendientes al volver la señal. */
 importScripts('cola.js');
-var V = 'prev-app-v2';
+var V = 'prev-app-v3';
 var SHELL = ['./', 'index.html', 'app.js', 'cola.js', 'manifest.webmanifest', 'logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable.png',
   'vendor/jszip.min.js', 'vendor/docx-preview.min.js', 'vendor/jspdf.umd.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js'];
 

@@ -19,4 +19,4 @@ App instalable para **capataces, operadores y operadores robóticos**, conectada
 - Cada persona entra con su turno, su nombre y su RUT; la sesión queda abierta hasta que la cierre, y solo ve lo suyo.
 - Enlace: https://kevincalcina02-droid.github.io/prevencion/
 
-> Nota para quien actualice el Bloc de notas: el `sw.js` de la raíz debe seguir dejando pasar las rutas `/prevencion/` (primera línea del `fetch`), o la app de Prevención se abriría como Bloc de notas en los teléfonos que ya lo tienen.
+> **Dos apps, un sitio:** si en un teléfono se usan las dos, al abrir el Bloc de notas aparece «¿Qué app quieres abrir?» (`selector.js`). Cada app guarda y envía sus datos por separado. Reglas para regenerar los archivos de la raíz sin romper esto: ver `CLAUDE.md`.

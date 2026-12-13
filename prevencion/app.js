@@ -4,7 +4,7 @@
  * - Las carpetas quedan guardadas en el teléfono y se abren sin señal.
  * - Los papeles diarios se guardan primero en el teléfono y se envían solos cuando hay conexión. */
 'use strict';
-const VER_APP = 'v2';
+const VER_APP = 'v3';
 const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,9 +98,12 @@ function menu() {
   modal(`<h3 style="margin-top:0">${GRUPOS[y.grupo][0]} ${esc(y.nombre)}</h3><p class="muted sm" style="margin-top:-6px">${esc(y.cargo)}${y.area ? ' · ' + esc(y.area) : ''}${y.turno ? ' · Turno ' + esc(y.turno) : ''}<br>RUT ${esc(fmtRut(y.rut))}</p>
     <p class="sm" id="mEsp"><span class="carg"></span> Calculando espacio usado…</p>
     <p class="muted sm">App ${VER_APP}. ${esc(S.ses.razon || '')}</p>
+    ${usaOperaciones() ? '<button class="btn sec" style="width:100%;margin-top:6px" onclick="location.href=\'../?app=ops\'">📝 Abrir Operaciones (Bloc de notas)</button>' : ''}
     <div class="fila" style="margin-top:12px"><button class="btn sec" onclick="location.reload()">🔄 Actualizar app</button><span class="sp"></span><button class="btn peligro" onclick="pedirSalir()">Cerrar sesión</button></div>`);
   espacioMio().then(t => { const e = $('#mEsp'); if (e) e.textContent = 'Tus carpetas guardadas en este teléfono: ' + (t ? tam(t) : 'ninguna') + '.'; });
 }
+/* en este teléfono también se usa la app de Operaciones (Bloc de notas): se ofrece abrirla. No se leen sus datos. */
+function usaOperaciones() { try { return !!(localStorage.getItem('ro:app-cap') || localStorage.getItem('ro-tok')); } catch (e) { return false; } }
 async function espacioMio() { const cs = await dbIndex('carpetas', 'owner', S.ses.yo.rut).catch(() => []); return cs.reduce((a, c) => a + (c.tam || 0), 0); }
 async function pedirSalir() {
   const pend = (await dbIndex('cola', 'owner', S.ses.yo.rut).catch(() => [])).length, n = (await dbIndex('carpetas', 'owner', S.ses.yo.rut).catch(() => [])).length;
