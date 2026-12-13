@@ -4,7 +4,7 @@
  * - Las carpetas quedan guardadas en el teléfono y se abren sin señal.
  * - Los papeles diarios se guardan primero en el teléfono y se envían solos cuando hay conexión. */
 'use strict';
-const VER_APP = 'v4';
+const VER_APP = 'v5';
 const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -278,6 +278,7 @@ async function descargar(carpetaVieja) {
     items: itemsDe(man, S.arm.fuera), tam: 0 };
   c.creado = (() => { const d = new Date(); return hoy() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })();
   await dbPut('carpetas', c);
+  (S.enlTry = S.enlTry || {})[c.id] = Date.now();   /* recién bajada: no hace falta revisar los enlaces ahora */
   await bajarFaltantes(c, !!carpetaVieja);
 }
 async function bajarFaltantes(c, limpiar) {
@@ -308,20 +309,41 @@ async function bajarFaltantes(c, limpiar) {
 /* ----- ver una carpeta guardada ----- */
 async function vVerCarpeta(id) {
   const c = await dbGet('carpetas', id); if (!c || c.owner !== S.ses.yo.rut) return vCarpeta();
-  const nom = r => (c.gente.find(g => g.rut === r) || {}).nombre || r, err = c.items.filter(i => i.error);
+  const nom = r => (c.gente.find(g => g.rut === r) || {}).nombre || r, err = c.items.filter(i => i.error), enl = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && i.link);
   const fila = i => i.aviso && !i.txt ? `<div class="arch no"><span>⚠</span><span class="tx">${esc(i.aviso)}</span></div>`
     : `<div class="arch ${i.arch || i.link ? '' : 'no'}"><span>${i.arch ? (/pdf/i.test(i.name) ? '📕' : /\.(jpe?g|png)$/i.test(i.name || '') ? '🖼' : '📄') : i.link ? '🔗' : '⚠'}</span><span class="tx">${esc(i.txt)}${i.est ? ' <span class="tag ' + i.est + '">' + esc(String(i.sub || '').split(' · ')[0]) + '</span>' : ''}<small>${esc(i.est ? String(i.sub || '').split(' · ').slice(1).join(' · ') : i.sub || '')}${i.arch ? ' · ' + tam(i.tam) : i.error ? ' · no se bajó: ' + esc(i.error) : ''}</small></span>
       ${i.arch ? `<button class="btn sec chico" onclick="verItem('${c.id}',${i.n})">Ver</button><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : i.link ? `<a class="btn sec chico" href="${esc(i.link)}" target="_blank" rel="noopener">Abrir</a><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : ''}</div>`;
   const D = ['', '1. Procedimiento', '2. Pruebas', '3. Difusión'];
   main(`<div class="fila"><button class="btn sec chico" onclick="vCarpeta()">← Carpetas</button><span class="sp"></span><button class="btn sec chico" onclick="compartirZip('${c.id}')">📤 Compartir</button></div>
-    <h2 style="margin-bottom:2px">📂 ${esc(c.titulo)}</h2><p class="muted sm" style="margin:0 0 10px">Bajada el ${fF(c.creado)} a las ${esc(String(c.creado).slice(11, 16))} · ${c.items.filter(i => i.arch).length} archivo(s) · ${tam(c.tam)}</p>
+    <h2 style="margin-bottom:2px" data-carpeta="${c.id}">📂 ${esc(c.titulo)}</h2><p class="muted sm" style="margin:0 0 10px">Bajada el ${fF(c.creado)} a las ${esc(String(c.creado).slice(11, 16))} · ${c.items.filter(i => i.arch).length} archivo(s) · ${tam(c.tam)}</p>
     <div class="box sm" style="padding:10px 12px">👥 ${c.gente.map(g => esc(g.nombre)).join(' · ')}</div>
     ${err.length ? `<div class="aviso">⚠ ${err.length} archivo(s) no se bajaron. <button class="btn sec chico" onclick="reintentarCarpeta('${c.id}')">Bajar lo que falta</button></div>` : ''}
+    ${enl.length ? `<div class="aviso">🔗 ${enl.length} certificado(s) están guardados solo como enlace. <button class="btn sec chico" onclick="enlacesAArchivos('${c.id}')">Guardarlos en el teléfono</button></div>` : ''}
     ${c.procs.map(p => `<div class="pro"><div class="pt">📁 ${esc(p.codigo)} · ${esc(p.nombre)}${p.revision ? ' (Rev. ' + esc(p.revision) + ')' : ''}</div>
       ${[1, 2, 3].map(d => { const its = c.items.filter(i => i.sec === p.id && i.dir === d); return `<div class="dir"><b>📁 ${D[d]}</b>${its.map(fila).join('') || '<div class="arch no"><span class="tx muted">Vacío</span></div>'}</div>`; }).join('')}</div>`).join('')}
     <div class="pro"><div class="pt">📁 Certificados del personal</div>${c.gente.map(g => { const its = c.items.filter(i => i.sec === 'cert' && i.rut === g.rut); return `<div class="dir"><b>👤 ${esc(g.nombre)}</b>${its.map(fila).join('')}</div>`; }).join('')}</div>
     <div class="fila" style="margin:14px 0"><button class="btn sec" onclick="actualizarCarpeta('${c.id}')">🔄 Actualizar</button><span class="sp"></span><button class="btn peligro" onclick="pedirBorrarCarpeta('${c.id}')">🗑 Eliminar carpeta</button></div>
     <p class="muted sm">«Actualizar» vuelve a bajar todo con las mismas personas, procedimientos y certificados elegidos (necesita señal).</p>`);
+  /* certificados que se guardaron como enlace y que ya están como PDF en la página central: se bajan solos una vez */
+  S.enlTry = S.enlTry || {};
+  if (enl.length && navigator.onLine && Date.now() - (S.enlTry[c.id] || 0) > 600000) { S.enlTry[c.id] = Date.now(); setTimeout(() => enlacesAArchivos(c.id, true), 400); }
+}
+/* cambia los certificados guardados como enlace por el PDF, sin volver a bajar el resto de la carpeta */
+async function enlacesAArchivos(cid, auto) {
+  if (!navigator.onLine) { if (!auto) toast('Necesitas señal para bajar los certificados.', true); return; }
+  const c = await dbGet('carpetas', cid); if (!c || c.owner !== S.ses.yo.rut) return;
+  const pend = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && i.link); if (!pend.length) return;
+  let man;
+  try { man = await api('app_carpeta', { ruts: c.sel.ruts, procs: [] }, 120000); }
+  catch (e) { if (!auto) toast(e.message || String(e), true); return; }
+  const porLink = {}; man.certs.forEach(x => x.items.forEach(i => { if (i.ref && i.link) porLink[x.rut + '|' + i.link] = i.ref; }));
+  let n = 0; pend.forEach(it => { const ref = porLink[it.rut + '|' + it.link]; if (ref) { it.req = { k: 'ref', ref: ref }; it.error = ''; n++; } });
+  if (!n) { if (!auto) toast('Esos certificados todavía no están como PDF en la página central.', true); return; }
+  if (auto && !document.querySelector('[data-carpeta="' + cid + '"]')) {   /* ya se fue a otra pantalla: queda para «Bajar lo que falta» */
+    pend.forEach(it => { if (it.req) it.error = 'pendiente de bajar'; }); await dbPut('carpetas', c); return;
+  }
+  await dbPut('carpetas', c);
+  await bajarFaltantes(c);
 }
 async function verItem(cid, n) {
   const c = await dbGet('carpetas', cid), it = c && c.items.find(i => i.n === n); if (!it || !it.arch) return;
