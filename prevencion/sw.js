@@ -8,9 +8,20 @@ self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
+  var primera = false;
   e.waitUntil(caches.keys().then(function (ks) {
+    primera = ks.indexOf('prev-marca') < 0;
     return Promise.all(ks.filter(function (k) { return k.indexOf('prev-app-') === 0 && k !== V; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    /* Sólo la primera vez en este teléfono: si la ventana de Prevención la abrió por error el Bloc de notas antiguo
+       (que vive en la raíz del sitio), se recarga una vez para que se vea Prevención. Nunca más después (marca 'prev-marca'). */
+    if (!primera) return;
+    return caches.open('prev-marca').then(function () {
+      return self.clients.matchAll({ type: 'window' }).then(function (cs) {
+        cs.forEach(function (c) { try { if (c.navigate) c.navigate(c.url).catch(function () { }); } catch (x) { } });
+      });
+    });
+  }));
 });
 function guarda(req, r) { if (r && r.ok) { var c = r.clone(); caches.open(V).then(function (x) { x.put(req, c); }); } return r; }
 self.addEventListener('fetch', function (e) {

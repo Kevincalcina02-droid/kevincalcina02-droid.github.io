@@ -11,6 +11,8 @@ Este repositorio publica **dos apps distintas** en el mismo sitio de GitHub Page
 
 La app de la raíz vive en `/index.html` y su service worker cubre todo el sitio. Para que no se "trague" a Prevención, al regenerar sus archivos **hay que conservar**:
 
+La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.js`, `CLAUDE.md` y `.nojekyll`, y escribe las tres cosas de abajo; si se regenera con otra herramienta, revisar que sigan.
+
 1. **`sw.js`** — primera línea del manejador `fetch`, justo después de `var u=new URL(r.url);`:
    ```js
    if(u.origin===location.origin&&/^\/prevencion(\/|$)/.test(u.pathname))return;
@@ -31,4 +33,5 @@ La app de la raíz vive en `/index.html` y su service worker cubre todo el sitio
 ## Reglas para Prevención
 
 - Todo vive dentro de `/prevencion/`; su service worker tiene alcance `/prevencion/`.
+- **`prevencion/sw.js`** — en `activate`, la **primera vez** en cada teléfono (no existe la caché `prev-marca`) recarga una vez las ventanas de Prevención y crea esa marca. Así, si el Bloc de notas antiguo de la raíz abrió por error la dirección de Prevención, se corrige solo en un segundo. No quitarlo ni borrar la caché `prev-marca`; las actualizaciones normales de Prevención no recargan nada.
 - No escribir archivos en la raíz salvo `selector.js` (y este `CLAUDE.md`).
