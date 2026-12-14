@@ -8,6 +8,7 @@ Este repositorio publica **dos apps distintas** en el mismo sitio de GitHub Page
 | **Prevención — Carpeta y papeles diarios** | `/prevencion/` (todo lo suyo está ahí) | «Registro de Prevención» | `localStorage` `prev.*`; IndexedDB `prevencion-app` |
 | **Hidrojet — App Operador** | `/hidrojet-operador/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
 | **Hidrojet — App Supervisor** | `/hidrojet-supervisor/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
+| **Entrega de EPP — app sin señal** | `/entrega-epp/` | «Entrega de EPP - datos» (implementación aparte «App sin señal», función `doPost`) | `localStorage` `epp*`; IndexedDB `epp-app-kv`, `epp-app-cache` |
 
 ## Reglas al actualizar la app de la raíz (Operaciones)
 
@@ -23,6 +24,10 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
    Justo después va la misma exclusión para las apps Hidrojet:
    ```js
    if(u.origin===location.origin&&/^\/hidrojet-(operador|supervisor)(\/|$)/.test(u.pathname))return;
+   ```
+   Y después, la de la app Entrega de EPP:
+   ```js
+   if(u.origin===location.origin&&/^\/entrega-epp(\/|$)/.test(u.pathname))return;
    ```
 2. **`index.html`** — en el `<head>`, después de los `<link rel="icon">`:
    ```html
@@ -47,3 +52,11 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
 - Cada una vive dentro de su carpeta (`/hidrojet-operador/`, `/hidrojet-supervisor/`) con su propio `sw.js` (alcance = su carpeta) y `manifest.webmanifest` con `id` propio.
 - Los archivos se generan con `build_all.py` del proyecto Informes Hidrojet; no editarlos a mano.
 - No llevan la dotación (nombres/RUT): la descargan del servidor de Apps Script.
+
+## Reglas para la app Entrega de EPP
+
+- Vive dentro de `/entrega-epp/` con su propio `sw.js` (alcance = su carpeta; cachés `epp-app-*` y la marca `eppmarca`) y `manifest.webmanifest` con `id` propio.
+- Se genera con `mkapp.py` del proyecto «Entrega de EPP» a partir de la página central; no editar a mano.
+- Solo tiene «Entregar EPP» y «Registros»; el servidor (doPost) solo le permite esas funciones y los datos de EPP.
+- No lleva la dotación ni otros datos personales: los descarga del servidor después de que el administrador aprueba el teléfono.
+- La primera vez en cada teléfono, su `sw.js` recarga una vez la página si no es la app de EPP (corrige el caso del Bloc de notas antiguo).
