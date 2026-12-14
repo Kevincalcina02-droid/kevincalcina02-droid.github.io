@@ -6,6 +6,8 @@ Este repositorio publica **dos apps distintas** en el mismo sitio de GitHub Page
 |---|---|---|---|
 | **Operaciones — Bloc de notas** | raíz `/` (`index.html`, `sw.js`, `manifest.webmanifest`, íconos) | «Reportes de Operaciones» | `localStorage` `ro:*`, `ro-tok`; IndexedDB `ro-app` |
 | **Prevención — Carpeta y papeles diarios** | `/prevencion/` (todo lo suyo está ahí) | «Registro de Prevención» | `localStorage` `prev.*`; IndexedDB `prevencion-app` |
+| **Hidrojet — App Operador** | `/hidrojet-operador/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
+| **Hidrojet — App Supervisor** | `/hidrojet-supervisor/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
 
 ## Reglas al actualizar la app de la raíz (Operaciones)
 
@@ -18,6 +20,10 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
    if(u.origin===location.origin&&/^\/prevencion(\/|$)/.test(u.pathname))return;
    ```
    Sin esto, en los teléfonos con el Bloc de notas instalado, al abrir Prevención se muestra el Bloc de notas.
+   Justo después va la misma exclusión para las apps Hidrojet:
+   ```js
+   if(u.origin===location.origin&&/^\/hidrojet-(operador|supervisor)(\/|$)/.test(u.pathname))return;
+   ```
 2. **`index.html`** — en el `<head>`, después de los `<link rel="icon">`:
    ```html
    <script src="selector.js"></script>
@@ -35,3 +41,9 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
 - Todo vive dentro de `/prevencion/`; su service worker tiene alcance `/prevencion/`.
 - **`prevencion/sw.js`** — en `activate`, la **primera vez** en cada teléfono (no existe la caché `prev-marca`) recarga una vez las ventanas de Prevención y crea esa marca. Así, si el Bloc de notas antiguo de la raíz abrió por error la dirección de Prevención, se corrige solo en un segundo. No quitarlo ni borrar la caché `prev-marca`; las actualizaciones normales de Prevención no recargan nada.
 - No escribir archivos en la raíz salvo `selector.js` (y este `CLAUDE.md`).
+
+## Reglas para las apps Hidrojet
+
+- Cada una vive dentro de su carpeta (`/hidrojet-operador/`, `/hidrojet-supervisor/`) con su propio `sw.js` (alcance = su carpeta) y `manifest.webmanifest` con `id` propio.
+- Los archivos se generan con `build_all.py` del proyecto Informes Hidrojet; no editarlos a mano.
+- No llevan la dotación (nombres/RUT): la descargan del servidor de Apps Script.
