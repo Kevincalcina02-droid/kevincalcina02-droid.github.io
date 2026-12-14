@@ -1,6 +1,6 @@
 // Service worker · Operador · Informes Hidrojet
 // Guarda la app en el teléfono para que abra sin internet y envía los informes pendientes cuando vuelve la señal.
-const CACHE = 'hidrojet-operador-v1';
+const CACHE = 'hidrojet-operador-v2';
 const API_URL = 'https://script.google.com/macros/s/AKfycbxT3gVLzIXXOXQrscXlqaKIfYI1-fQ7AL6qT_p8PxvvUo4llPLud5rSsm2tJpx40ANC/exec';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 

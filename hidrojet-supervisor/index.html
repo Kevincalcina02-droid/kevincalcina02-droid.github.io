@@ -1378,8 +1378,9 @@ if(API_URL && 'serviceWorker' in navigator){
   navigator.serviceWorker.addEventListener('message',e=>{ if(e.data==='hj-synced'){ paintPend(); toast('Informes pendientes enviados al servidor ✓'); } });
   const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   if(!standalone){ $('#installBox').hidden=false;
-    if(/iphone|ipad|ipod/i.test(navigator.userAgent)) $('#installTxt').textContent='En iPhone: toca Compartir y luego "Agregar a pantalla de inicio".';
-    window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; $('#installBtn').hidden=false; });
+    $('#installTxt').textContent='En Chrome: toca el menú ⋮ (arriba a la derecha) y elige «Instalar app» o «Agregar a la pantalla principal».';
+    if(/iphone|ipad|ipod/i.test(navigator.userAgent)) $('#installTxt').textContent='En iPhone (Safari): toca Compartir ⬆️ y luego «Agregar a pantalla de inicio».';
+    window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; $('#installBtn').hidden=false; $('#installTxt').textContent='Toca «Instalar» para agregarla a tu pantalla de inicio. Funciona sin internet.'; });
     $('#installBtn').onclick=async()=>{ if(!deferredPrompt)return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt=null; $('#installBox').hidden=true; };
   }
 }
