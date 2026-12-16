@@ -11,7 +11,7 @@
 <script src="selector.js"></script><!-- elegir entre Operaciones y Prevención (no quitar: ver CLAUDE.md) -->
 <script>
 /* App del capataz: las llamadas al servidor van por internet al Apps Script; lo leído queda guardado para abrir sin señal */
-window.APPWEB={api:"https://script.google.com/macros/s/AKfycbxM0Yk9L5iBnFfpaANKLpM6s4wsS51zNmCE58cOTn4eI30i6F-8ZQA1-RQ8OhG68pdwAg/exec",v:"v29",off:false,offT:0};
+window.APPWEB={api:"https://script.google.com/macros/s/AKfycbxM0Yk9L5iBnFfpaANKLpM6s4wsS51zNmCE58cOTn4eI30i6F-8ZQA1-RQ8OhG68pdwAg/exec",v:"v30",off:false,offT:0};
 (function(){var KEEP={estado:1,cargarMio:1,basesAlcance:1,aprendizajeLeer:1},DB=null;
 function idb(){if(!DB)DB=new Promise(function(res,rej){try{var r=indexedDB.open("ro-app",1);r.onupgradeneeded=function(){r.result.createObjectStore("kv")};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}}catch(e){rej(e)}});return DB}
 function kvSet(k,v){return idb().then(function(db){return new Promise(function(res){var t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=res;t.onabort=res})}).catch(function(){})}
@@ -67,6 +67,7 @@ label{font-weight:600;font-size:13px;color:var(--muted);display:block;margin-bot
 .hdr button:hover{background:rgba(255,255,255,.22);border-color:#fff}
 .hdr button{white-space:nowrap;flex:none}
 @media (max-width:640px){.hdr{gap:8px;padding-left:10px;padding-right:10px}.hdr .lg{display:none}.hdr h1{font-size:15px}.sync{font-size:11px!important;padding:4px 8px!important}.hdr button{padding:6px 10px}}
+.quien{color:inherit;opacity:.85;white-space:nowrap;max-width:28vw;overflow:hidden;text-overflow:ellipsis}@media (max-width:640px){.quien{display:none}}#gSub.cerr{color:var(--bad);font-weight:600}
 .sync{font-size:12.5px;padding:5px 10px;border-radius:20px;background:rgba(255,255,255,.14);white-space:nowrap}
 .sync.busy{background:#f0c36a;color:#3d2a00}.sync.bad{background:#ffb4ab;color:#5c0d07}
 .wrap{max-width:1180px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left))}
@@ -191,6 +192,8 @@ table.tb td{border-top:1px solid #e3e8ef;padding:8px;vertical-align:top}
     <h1>Reportes de Operaciones</h1>
     <p class="sub" id="gSub">Cargando…</p>
     <form id="fLogin" hidden autocomplete="off">
+      <div class="field"><label for="lNom">Nombre y apellido</label><input type="text" id="lNom" autocomplete="name" autocapitalize="words" required placeholder="Ej.: Juan Pérez"></div>
+      <div class="field"><label for="lRut">RUT</label><input type="text" id="lRut" inputmode="text" autocomplete="off" required placeholder="12.345.678-9" aria-describedby="lRutAy"><div class="muted small" id="lRutAy">Con guion y dígito verificador. Se revisa en la dotación del contrato.</div></div>
       <div class="field"><label for="lPass">Contraseña de ingreso</label>
         <div class="pw"><input type="password" id="lPass" autocomplete="current-password" required><button type="button" class="eye" data-for="lPass" aria-label="Mostrar contraseña">👁</button></div></div>
       <button class="pri" style="width:100%" type="submit" id="lBtn">Entrar</button>
@@ -212,6 +215,7 @@ table.tb td{border-top:1px solid #e3e8ef;padding:8px;vertical-align:top}
   <img class="lg" id="hLogo" alt="">
   <h1 id="hTitle">Reportes de Operaciones</h1>
   <span class="sync" id="sync" role="status" aria-live="polite">✓ En la nube</span>
+  <span class="quien small" id="hQuien" hidden></span>
   <button type="button" id="hOut">Salir</button>
 </header>
 
@@ -304,6 +308,7 @@ table.tb td{border-top:1px solid #e3e8ef;padding:8px;vertical-align:top}
         <button type="button" data-at="dot">Dotación, planillas e itemizados</button>
         <button type="button" data-at="del">Eliminar reportes</button>
         <button type="button" data-at="reg">Registro de eliminados</button>
+        <button type="button" data-at="ing">Ingresos</button>
         <button type="button" data-at="pw">Contraseñas</button>
         <button type="button" data-at="pru">Modo prueba</button>
         <button type="button" data-at="fd">Firma digital</button>
@@ -387,6 +392,20 @@ table.tb td{border-top:1px solid #e3e8ef;padding:8px;vertical-align:top}
           <label class="switch"><input type="checkbox" id="pruVis"> Mostrar la viñeta «Modo prueba» en la portada</label><p class="small muted" id="pruInfo"></p>
           <div class="row"><button type="button" class="pri" id="pruOpen">Abrir modo prueba</button><button type="button" class="danger" id="pruClear">Borrar todos los datos de prueba</button></div><p class="err" id="pruMsg" role="status"></p></div>
       </div>
+      <div id="atIng" hidden>
+        <div class="panel" style="margin-bottom:12px"><h3>Estado del servidor</h3><div id="srvInfo" class="small muted">Cargando…</div>
+          <p class="small">Cerrado: nadie puede entrar ni seguir usando la página o la app (las sesiones abiertas se cortan). Solo puede entrar quien lo cerró, con su nombre, su RUT y la <b>contraseña de administración</b>. Lo que los capataces escriban en el Bloc de notas queda guardado en su celular y se sube cuando se abra.</p>
+          <div class="row"><button type="button" id="srvBtn" hidden></button></div><p class="err" id="srvMsg" role="status"></p></div>
+        <div class="panel"><h3>Quién puede ingresar</h3>
+          <p class="small">Para entrar a la página o a la app Bloc de notas se pide <b>nombre y apellido</b> y <b>RUT</b>, y se revisan en esta dotación: si el RUT no está, o el nombre no coincide con el de ese RUT, no se puede entrar. La dotación solo la ve el servidor (no se envía a los celulares). Con la contraseña de administración se puede entrar aunque la persona no esté, y queda anotado.</p>
+          <div class="muted small" id="perInfo">Cargando…</div>
+          <p class="small">Sube el Excel de dotación (hoja con columnas <b>RUT</b> y <b>NOMBRE</b>; también se leen CARGO, TURNO, A/B y ÁREA). Reemplaza la lista completa. Se usa la hoja de dotación vigente (la que tiene TURNO, A/B o ÁREA, como «Resumen de dotacion C.ANEXO»); «Renuncias» y «SIN ANEXO» no se usan.</p>
+          <div class="row"><button type="button" class="pri" data-xup="per">⬆ Subir dotación (Excel)</button></div>
+          <p class="err" id="perMsg" role="status"></p></div>
+        <div class="panel" style="margin-top:12px"><h3>Registro de ingresos</h3>
+          <div class="row"><input type="search" id="ingQ" placeholder="Buscar por nombre, RUT, fecha o resultado" aria-label="Buscar en los ingresos" style="flex:1 1 220px"><button type="button" id="ingRef">↻ Actualizar</button></div>
+          <div style="overflow-x:auto;margin-top:8px"><div id="ingBody" class="loading">Cargando…</div></div></div>
+      </div>
       <div id="atReg" hidden><div class="panel" style="overflow-x:auto"><div id="regBody" class="loading">Cargando…</div></div></div>
       <div id="atPw" hidden>
         <div class="cards">
@@ -428,9 +447,9 @@ document.addEventListener("click",function(e){var b=e.target.closest(".eye");if(
 
 /* ───────── servidor ───────── */
 var TOK=null,ADM=null;try{TOK=localStorage.getItem("ro-tok")}catch(e){}
-function run(fn){var args=[].slice.call(arguments,1);return new Promise(function(res,rej){google.script.run.withSuccessHandler(res).withFailureHandler(function(e){var m=(e&&e.message)||String(e);if(/ITEM_SESION/.test(m)){itLock("La edición del itemizado se bloqueó por tiempo. Vuelve a escribir la contraseña.");m="La edición del itemizado se bloqueó: vuelve a desbloquearla."}else if(/SESION_ADMIN/.test(m)){ADM=null;itLock();admShow()}else if(/SESION/.test(m)){sessionLost()}rej(new Error(m))})[fn].apply(null,args)})}
-function sessionLost(){TOK=null;try{localStorage.removeItem("ro-tok")}catch(e){}if(!$("vGate").hidden)return;var p=typeof pendN==="function"?pendN():0;toast("La sesión expiró. Vuelve a ingresar."+(p?" Tus "+p+" cambio(s) siguen guardados en el celular y se suben al entrar.":""),"bad",8000);gate()}
-function nice(e){var m=(e&&e.message)||String(e||"");if(/SESION/.test(m))return"La sesión expiró.";if(/Failed to fetch|NetworkError|network/i.test(m))return"Sin conexión a internet.";return m.replace(/^Exception:\s*/,"")}
+function run(fn){var args=[].slice.call(arguments,1);return new Promise(function(res,rej){google.script.run.withSuccessHandler(res).withFailureHandler(function(e){var m=(e&&e.message)||String(e);if(/ITEM_SESION/.test(m)){itLock("La edición del itemizado se bloqueó por tiempo. Vuelve a escribir la contraseña.");m="La edición del itemizado se bloqueó: vuelve a desbloquearla."}else if(/SESION_ADMIN/.test(m)){ADM=null;itLock();admShow()}else if(/SESION/.test(m)){sessionLost(m);if(/CERRADO/.test(m))m="El servidor está cerrado por el administrador."}rej(new Error(m))})[fn].apply(null,args)})}
+function sessionLost(m){TOK=null;try{localStorage.removeItem("ro-tok");localStorage.removeItem("ro-quien")}catch(e){}quien();if(!$("vGate").hidden)return;var p=typeof pendN==="function"?pendN():0;toast((/CERRADO/.test(m||"")?"El servidor fue cerrado por el administrador.":"La sesión terminó. Vuelve a ingresar con tu nombre y RUT.")+(p?" Tus "+p+" cambio(s) siguen guardados en el celular y se suben al entrar.":""),"bad",8000);gate()}
+function nice(e){var m=(e&&e.message)||String(e||"");if(/CERRADO/.test(m))return"El servidor está cerrado por el administrador.";if(/SESION/.test(m))return"La sesión expiró.";if(/Failed to fetch|NetworkError|network/i.test(m))return"Sin conexión a internet.";return m.replace(/^Exception:\s*/,"")}
 
 /* ───────── almacenamiento en la nube (lo usan las tres aplicaciones) ───────── */
 var STORE={cfg:{},reps:{},loaded:false},SENT={},Q={cfg:{},reps:{}},busy=false,timer=null,fails=0,OPS=[],PCFG={},FLY=null,NOSES=false,OBK="ro:outbox-v1",SIGC={},SIGOFF=false;
@@ -529,9 +548,11 @@ window.addEventListener("beforeunload",function(e){if(pending()||busy){e.prevent
 /* ───────── navegación ───────── */
 function views(v){["vGate","vHome","vApp","vSig","vAdm","vBloc"].forEach(function(x){$(x).hidden=x!==v});$("hdr").hidden=v==="vGate";window.scrollTo(0,0)}
 function gate(){views("vGate");$("gSub").textContent="Cargando…";$("fLogin").hidden=true;$("fSetup").hidden=true;
-run("estado").then(function(s){if(s.configurado){$("gSub").textContent="Ingresa la contraseña para continuar.";$("fLogin").hidden=false;setTimeout(function(){$("lPass").focus()},50)}else{$("gSub").textContent="Configuración inicial";$("fSetup").hidden=false}},function(e){$("gSub").textContent="No se pudo conectar: "+nice(e)})}
+run("estado").then(function(s){if(s.configurado){$("gSub").textContent=s.cerrado?"🔒 El servidor está cerrado por el administrador. Por ahora no se puede ingresar.":"Ingresa tu nombre, RUT y la contraseña para continuar.";$("gSub").className=s.cerrado?"cerr":"";$("fLogin").hidden=false;setTimeout(function(){$("lNom").focus()},50)}else{$("gSub").textContent="Configuración inicial";$("fSetup").hidden=false}},function(e){$("gSub").textContent="No se pudo conectar: "+nice(e)})}
 $("fLogin").addEventListener("submit",function(e){e.preventDefault();var b=$("lBtn");b.disabled=true;b.innerHTML='<span class="spin"></span> Entrando…';$("lErr").textContent="";
-run("ingresar",$("lPass").value).then(function(r){TOK=r.token;try{localStorage.setItem("ro-tok",TOK)}catch(x){}$("lPass").value="";return enter()}).catch(function(e){$("lErr").textContent=nice(e)}).then(function(){b.disabled=false;b.textContent="Entrar"})});
+var lr=$("lRut").value;if(!rutOk(lr)){$("lErr").textContent="El RUT no es válido: revisa el número y el dígito verificador.";b.disabled=false;b.textContent="Entrar";$("lRut").focus();return}
+if(String($("lNom").value).trim().split(/\s+/).filter(function(w){return w.length>1}).length<2){$("lErr").textContent="Escribe tu nombre y apellido.";b.disabled=false;b.textContent="Entrar";$("lNom").focus();return}
+run("ingresar",$("lPass").value,$("lNom").value.trim(),rutFmt(lr),dispo()).then(function(r){TOK=r.token;try{localStorage.setItem("ro-tok",TOK);localStorage.setItem("ro-quien",r.quien||"")}catch(x){}quien();$("lPass").value="";$("lRut").value="";return enter()}).catch(function(e){$("lErr").textContent=nice(e)}).then(function(){b.disabled=false;b.textContent="Entrar"})});
 $("fSetup").addEventListener("submit",function(e){e.preventDefault();$("sErr").textContent="";run("configurar",$("sApp").value,$("sAdm").value).then(function(r){TOK=r.token;try{localStorage.setItem("ro-tok",TOK)}catch(x){}toast("Contraseñas creadas.","ok");return enter()}).catch(function(e){$("sErr").textContent=nice(e)})});
 function enter(){views("vHome");$("hBack").hidden=true;$("hTitle").textContent="Reportes de Operaciones";$("hoyTxt").textContent=larga(hoy());return loadAll().catch(function(e){toast("No se pudieron cargar los datos: "+nice(e),"bad")})}
 $("hOut").onclick=function(){flushSoft().then(function(){TOK=null;ADM=null;try{localStorage.removeItem("ro-tok")}catch(e){}STORE={cfg:{},reps:{},loaded:false};$("frames").innerHTML="";gate()})};
@@ -1172,9 +1193,9 @@ $("fAdm").addEventListener("submit",function(e){e.preventDefault();$("aErr").tex
 $("admOut").onclick=function(){ADM=null;itLock();admShow()};
 var AT="inf";
 document.querySelector("#admBody .tabs2").addEventListener("click",function(e){var b=e.target.closest("[data-at]");if(b)admTab(b.dataset.at)});
-function admTab(t){AT=t;[].forEach.call(document.querySelectorAll("#admBody [data-at]"),function(b){b.className=b.dataset.at===t?"on":""});["inf","dot","del","reg","pw","pru","fd","ia","ap"].forEach(function(x){$("at"+x.charAt(0).toUpperCase()+x.slice(1)).hidden=x!==t});
+function admTab(t){AT=t;[].forEach.call(document.querySelectorAll("#admBody [data-at]"),function(b){b.className=b.dataset.at===t?"on":""});["inf","dot","del","reg","ing","pw","pru","fd","ia","ap"].forEach(function(x){$("at"+x.charAt(0).toUpperCase()+x.slice(1)).hidden=x!==t});
 if(t==="inf"){$("cntEq").textContent=(STORE.reps[REPK.eq]||[]).length+" reporte(s) guardado(s)";$("cntCu").textContent=(STORE.reps[REPK.cu]||[]).length+" reporte(s) guardado(s)";var l=STORE.reps[INF]||[];var _sf=STORE.reps[SFK]||[],_bl=(STORE.reps[BLK]||[]).filter(function(r){return!r.borrado});$("cntSf").textContent=_sf.length+" informe(s) · "+_sf.filter(function(r){return r.pasado}).length+" pasado(s) a firma digital";$("cntBl").textContent=_bl.length+" nota(s) · "+_bl.filter(function(r){return r.estado!=="usado"}).length+" sin pasar al informe";$("cntIn").textContent=l.length+" informe(s) · "+l.filter(function(r){return r.estado==="firmado"}).length+" firmado(s)"}
-if(t==="pru")pruAdm();if(t==="fd")fdAdm();if(t==="ia")iaAdm();if(t==="ap")apAdm();if(t==="dot"){dotInfo();itState();cxAdm()}if(t==="del")delRender();if(t==="reg")regLoad()}
+if(t==="pru")pruAdm();if(t==="fd")fdAdm();if(t==="ia")iaAdm();if(t==="ap")apAdm();if(t==="dot"){dotInfo();itState();cxAdm()}if(t==="del")delRender();if(t==="reg")regLoad();if(t==="ing")ingLoad(),srvLoad()}
 document.getElementById("vAdm").addEventListener("click",function(e){var b=e.target.closest("[data-aopen]");if(!b)return;run("verificarAdmin",ADM).then(function(){go(b.dataset.aopen,"admin")},function(er){toast(nice(er),"bad")})});
 
 /* contraseñas */
@@ -1182,6 +1203,23 @@ document.querySelector("#atPw").addEventListener("click",function(e){var b=e.tar
 run("cambiarClave",ADM,w,i.value).then(function(){i.value="";$("pwMsg").className="okmsg";$("pwMsg").textContent="Contraseña cambiada."},function(er){$("pwMsg").className="err";$("pwMsg").textContent=nice(er)})});
 
 /* registro de eliminados */
+/* ───────── Administración → Ingresos ───────── */
+var INGS=[];
+function ingLoad(){$("ingBody").innerHTML='<span class="spin"></span> Cargando…';run("listarIngresos",ADM,500).then(function(s){var d=JSON.parse(s);INGS=d.ingresos||[];
+$("perInfo").innerHTML=d.personas?"<b>"+d.personas+"</b> personas pueden ingresar"+(d.cargada?" · dotación cargada el "+esc(d.cargada):""):'<b style="color:var(--bad)">Falta cargar la dotación:</b> mientras no se cargue, solo se puede entrar con la contraseña de administración.';ingPaint()},function(e){$("ingBody").innerHTML='<p class="err">'+esc(nice(e))+'</p>'})}
+function ingPaint(){var q=nz($("ingQ").value),l=INGS.filter(function(r){return!q||nz(r.join(" ")).indexOf(q)>=0});
+if(!INGS.length){$("ingBody").innerHTML='<p class="muted small">Todavía no hay ingresos registrados.</p>';return}
+$("ingBody").innerHTML='<p class="muted small">'+l.length+' de '+INGS.length+' (los más recientes primero)</p><table class="tbl"><thead><tr><th>Fecha y hora</th><th>Nombre</th><th>RUT</th><th>Cargo · área</th><th>Desde</th><th>Resultado</th></tr></thead><tbody>'+
+l.slice(0,400).map(function(r){var ok=/^Aceptado/.test(r[9]);return'<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+esc([r[3],r[4],r[5]?"Grupo "+r[5]:""].filter(Boolean).join(" · "))+'</td><td>'+esc(r[6])+'<div class="small muted">'+esc(r[7])+(r[8]==="Administración"?" · contraseña de administración":"")+'</div></td><td style="color:'+(ok?"var(--ok)":"var(--bad)")+';font-weight:600">'+esc(r[9])+'</td></tr>'}).join("")+'</tbody></table>'}
+$("ingQ").addEventListener("input",ingPaint);$("ingRef").addEventListener("click",ingLoad);
+$("atIng").addEventListener("click",function(e){var b=e.target.closest("[data-xup]");if(!b)return;XW=b.dataset.xup;xlsx().catch(function(){});$("xFile").click()});
+
+function srvLoad(){run("servidorEstado",ADM).then(srvPaint,function(e){$("srvInfo").textContent=nice(e)})}
+function srvPaint(r){$("srvInfo").innerHTML=r.cerrado?'<b style="color:var(--bad)">🔒 Cerrado.</b> Solo puede entrar <b>'+esc(r.quien)+'</b> con la contraseña de administración.':'<b style="color:var(--ok)">Abierto.</b> Todos los de la dotación pueden ingresar con su nombre, RUT y la contraseña de ingreso.';
+var b=$("srvBtn");b.hidden=false;b.className=r.cerrado?"pri":"";b.dataset.cerrar=r.cerrado?"":"1";b.textContent=r.cerrado?"🔓 Abrir el servidor para todos":"🔒 Cerrar el servidor (solo yo podré entrar)";b.dataset.arm=""}
+$("srvBtn").addEventListener("click",function(){var b=this,c=b.dataset.cerrar==="1";if(b.dataset.arm!=="1"){b.dataset.arm="1";b.textContent=c?"¿Seguro? Se cortan todas las sesiones. Toca de nuevo":"¿Seguro? Toca de nuevo para abrir";setTimeout(function(){if(b.isConnected&&b.dataset.arm==="1")srvLoad()},5000);return}
+b.disabled=true;run("cerrarServidor",ADM,c).then(function(r){b.disabled=false;srvPaint(r);$("srvMsg").className="ok";$("srvMsg").textContent=c?"Servidor cerrado.":"Servidor abierto."},function(e){b.disabled=false;$("srvMsg").className="err";$("srvMsg").textContent=nice(e);srvLoad()})});
+
 function regLoad(){$("regBody").innerHTML='<span class="spin"></span> Cargando…';run("listarEliminados",ADM).then(function(s){var l=JSON.parse(s);
 if(!l.length){$("regBody").innerHTML='<div class="empty">No se ha eliminado ningún reporte.</div>';return}
 $("regBody").innerHTML='<table class="tb"><thead><tr><th>Eliminado el</th><th>Reporte</th><th>Fecha · turno</th><th>Responsable</th><th>Eliminado por</th><th>Consentimiento</th><th>Motivo</th></tr></thead><tbody>'+l.map(function(x){return'<tr><td>'+esc(x.t)+'</td><td>'+esc(x.app)+'<div class="small muted">'+esc(x.estado)+'</div></td><td>'+esc(fmt(x.fecha))+' · '+esc(x.turno)+'</td><td>'+esc(x.resp)+'</td><td>'+esc(x.por)+'<div class="small muted">'+esc(x.rut)+' · '+esc(x.cargo)+'</div></td><td>'+esc(x.cons)+'</td><td>'+esc(x.motivo)+'</td></tr>'}).join("")+'</tbody></table>'},function(er){$("regBody").innerHTML='<div class="err">'+esc(nice(er))+'</div>'})}
@@ -1196,6 +1234,12 @@ if(!l.length){$("delList").innerHTML='<div class="empty">No hay reportes con ese
 $("delList").innerHTML=l.slice(0,200).map(function(r){return'<div class="it"><div><div class="t">'+esc(delTitle(k,r))+'</div><div class="d">'+esc(larga(r.fecha))+(r.turno?" · "+esc(r.turno):"")+'</div></div><div class="row">'+(k===INF?stTag(r):'<span class="st g">Guardado</span>')+'<button type="button" class="danger" data-del="'+r.id+'">Eliminar…</button></div></div>'}).join("")+(l.length>200?'<div class="muted small">Mostrando 200 de '+l.length+'. Usa el filtro de fecha.</div>':'')}
 $("delList").addEventListener("click",function(e){var b=e.target.closest("[data-del]");if(b)delDialog($("dApp").value,+b.dataset.del)});
 function rutFmt(v){var c=String(v||"").replace(/[^0-9kK]/g,"").toUpperCase();if(c.length<2)return c;var cu=c.slice(0,-1),dv=c.slice(-1);return cu.replace(/\B(?=(\d{3})+(?!\d))/g,".")+"-"+dv}
+/* ───────── ingreso con nombre y RUT ───────── */
+function dispo(){var u=navigator.userAgent||"",d=/iPhone|iPad|iPod/.test(u)?"iPhone/iPad":/Android/.test(u)?(/Mobile/.test(u)?"Celular Android":"Tablet Android"):/Windows/.test(u)?"PC Windows":/Macintosh/.test(u)?"Mac":/Linux/.test(u)?"PC Linux":"Otro",n=/Edg\//.test(u)?"Edge":/OPR\//.test(u)?"Opera":/SamsungBrowser/.test(u)?"Samsung Internet":/CriOS|Chrome\//.test(u)?"Chrome":/FxiOS|Firefox\//.test(u)?"Firefox":/Safari\//.test(u)?"Safari":"";return d+(n?" · "+n:"")}
+/* nombre de quien ingresó, en la barra de arriba */
+function quien(){var q="";try{q=localStorage.getItem("ro-quien")||""}catch(e){}var el=$("hQuien");if(!el)return;el.textContent=q?"👤 "+corto(q):"";el.hidden=!q;el.title=q?"Ingresó: "+q:""}
+$("lRut").addEventListener("blur",function(){if(this.value.trim())this.value=rutFmt(this.value)});
+
 function rutOk(rut){var c=String(rut||"").replace(/[^0-9kK]/g,"").toUpperCase();if(c.length<2)return false;var cu=c.slice(0,-1),dv=c.slice(-1),s=0,m=2;for(var i=cu.length-1;i>=0;i--){s+=(+cu[i])*m;m=m===7?2:m+1}var r=11-(s%11);return(r===11?"0":r===10?"K":String(r))===dv}
 function delDialog(k,id){var r=(STORE.reps[k]||[]).find(function(x){return x.id===id});if(!r)return;var cap=resp(k,r);
 var D={firma:null,consFirma:null};
@@ -1243,6 +1287,14 @@ var XW=null;
 function nz(s){return String(s==null?"":s).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim().toUpperCase()}
 $("xFile").addEventListener("change",function(){var f=this.files&&this.files[0];this.value="";if(!f)return;dmsg("Leyendo archivo…",true);
 xlsx().then(function(){return f.arrayBuffer()}).then(function(buf){var wb=XLSX.read(buf,{type:"array"});
+if(XW==="per"){var best=null;$("perMsg").className="ok";$("perMsg").textContent="Leyendo archivo…";dmsg("");wb.SheetNames.forEach(function(sn){if(/renuncia|baja|finiquit/i.test(sn))return;var rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:"",raw:false});
+for(var h=0;h<Math.min(rows.length,25);h++){var hd=rows[h].map(nz),ri=hd.findIndex(function(c){return c==="RUT"||/^RUT\b/.test(c)}),ni=hd.findIndex(function(c){return/^NOMBRE/.test(c)});if(ri<0||ni<0)continue;
+var col=function(re){return hd.findIndex(function(c){return re.test(c)})},ci=col(/^CARGO$/),ti=col(/^TURNO$/),gi=col(/^(A\/B|GRUPO|TURNO A\/B)$/),ai=col(/^AREA$/),l=[];
+for(var r=h+1;r<rows.length;r++){var x=rows[r],rut=String(x[ri]||"").trim();if(!rutOk(rut)||!String(x[ni]||"").trim())continue;l.push([rut,String(x[ni]).trim(),ci>=0?x[ci]:"",ti>=0?x[ti]:"",gi>=0?x[gi]:"",ai>=0?x[ai]:""])}
+var pts=l.length+(gi>=0||ai>=0?100:0)-(/sin\s*anexo/i.test(sn)?200:0);if(l.length&&(!best||pts>best.pts))best={pts:pts,l:l,sn:sn};break}});
+var perErr=function(er){$("perMsg").className="err";$("perMsg").textContent=nice(er);dmsg("")};
+if(!best){perErr(new Error("No encontré una hoja con columnas RUT y NOMBRE con RUT válidos."));return}
+return run("guardarPersonas",ADM,best.l).then(function(r){$("perMsg").className="ok";$("perMsg").textContent="Dotación cargada desde la hoja «"+best.sn+"»: "+r.n+" personas pueden ingresar."+(r.malos?" ("+r.malos+" filas sin RUT válido no se cargaron.)":"");dmsg("");ingLoad()},perErr)}
 if(XW==="cap"){var out=null;wb.SheetNames.some(function(sn){var rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:""});for(var h=0;h<Math.min(rows.length,20);h++){var ni=rows[h].findIndex(function(c){return/^NOMBRE/.test(nz(c))});if(ni<0)continue;var ci=rows[h].findIndex(function(c){return/^CARGO/.test(nz(c))}),l=[],seen={};
 for(var r=h+1;r<rows.length;r++){var n=String(rows[r][ni]==null?"":rows[r][ni]).replace(/\s+/g," ").trim().toUpperCase(),nk=nz(n);if(!n||seen[nk])continue;if(ci>=0){var cg=nz(rows[r][ci]);if(cg&&!/CAPATAZ|SUPERVISOR|JEFE/.test(cg))continue}seen[nk]=1;l.push(n)}if(l.length){out=l;return true}}return false});
 if(!out)throw new Error("No encontré una columna NOMBRE con datos.");out.sort();return run("guardarConfigAdmin",ADM,"capataces-dotacion-v1",JSON.stringify(out)).then(function(){STORE.cfg["capataces-dotacion-v1"]=JSON.stringify(out);dotInfo();dmsg("Capataces cargados: "+out.length+".",true)})}
@@ -1250,7 +1302,7 @@ var cat=[],areas={},order=[];wb.SheetNames.some(function(sn){var rows=XLSX.utils
 for(var r=h+1;r<rows.length;r++){var c=String(rows[r][ci]).trim().replace(/,/g,"."),d=String(rows[r][di]).replace(/\s+/g," ").trim();if(!c||!d)continue;if(/^\d+$/.test(c)){(areas[c]=areas[c]||{c:c,n:d,i:[]}).n=d;if(order.indexOf(c)<0)order.push(c);continue}
 if(!/^\d+(\.\d+)+$/.test(c))continue;var a=c.split(".")[0];if(!areas[a]){areas[a]={c:a,n:ai>=0&&rows[r][ai]?String(rows[r][ai]).trim():"Área "+a,i:[]};order.push(a)}else if(ai>=0&&rows[r][ai]&&/^Área \d/.test(areas[a].n))areas[a].n=String(rows[r][ai]).trim();if(cat.some(function(x){return x.c===c}))continue;cat.push({c:c,d:d});areas[a].i.push(c)}if(cat.length)return true}return false});
 if(!cat.length)throw new Error("No encontré las columnas CÓDIGO y DESCRIPCIÓN con datos (códigos como 2.1, 2.2…).");
-var val={cat:cat,areas:order.map(function(a){return areas[a]}).filter(function(a){return a.i.length})};return run("guardarItemizado",ADM,ITK,JSON.stringify(val)).then(function(){STORE.cfg["itemizado-v1"]=JSON.stringify(val);dotInfo();dmsg("Itemizado cargado: "+cat.length+" actividades en "+val.areas.length+" áreas.",true)})}).catch(function(er){dmsg(nice(er))})});
+var val={cat:cat,areas:order.map(function(a){return areas[a]}).filter(function(a){return a.i.length})};return run("guardarItemizado",ADM,ITK,JSON.stringify(val)).then(function(){STORE.cfg["itemizado-v1"]=JSON.stringify(val);dotInfo();dmsg("Itemizado cargado: "+cat.length+" actividades en "+val.areas.length+" áreas.",true)})}).catch(function(er){if(XW==="per"){$("perMsg").className="err";$("perMsg").textContent=nice(er)}else dmsg(nice(er))})});
 
 /* migración desde la app anterior (archivo HTML con datos incluidos) */
 $("migBtn").onclick=function(){$("migFile").click()};
