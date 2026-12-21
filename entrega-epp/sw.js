@@ -1,6 +1,6 @@
 /* Entrega de EPP — app sin señal: guarda la app en el teléfono para que abra sin internet.
    Solo maneja los archivos de su carpeta (y las 2 librerías de cdnjs); las llamadas a Google pasan directo. */
-var V="ee34f55d42",C="epp-app-"+V;
+var V="2ffa13d0a8",C="epp-app-"+V;
 var FILES=["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png"];
 var EXT=["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js","https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"];
 var SCOPE=new URL("./",self.location).href;

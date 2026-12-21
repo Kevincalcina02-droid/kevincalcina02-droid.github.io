@@ -7,4 +7,4 @@ App instalable (Android, iPhone y PC) con **solo dos funciones**: **Entregar EPP
 - El servidor solo le permite a la app estas dos funciones y solo los datos de EPP.
 - Instalar: abrir el enlace en Chrome → «Instalar app» (iPhone: Safari → Compartir → «Agregar a inicio»).
 
-Generada a partir de la página «Entrega de EPP». Versión ee34f55d42 (2026-12-14).
+Generada a partir de la página «Entrega de EPP». Versión 2ffa13d0a8 (2026-12-21).

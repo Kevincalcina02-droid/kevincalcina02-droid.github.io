@@ -844,9 +844,9 @@ var MESES=["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SE
 function p2(n){return String(n).padStart(2,"0")}
 function ymd(d){return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate())}
 /* fecha y hora de Chile: zona America/Santiago y, con Google, la hora del servidor (no la del equipo) */
-var TZ="America/Santiago",SKEW=0,SKEWOK=false;
-var FMT_D=(function(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"})}catch(e){return null}})();
-var FMT_H=(function(){try{return new Intl.DateTimeFormat("es-CL",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false})}catch(e){return null}})();
+var TZN="America/Santiago",SKEW=0,SKEWOK=false;
+var FMT_D=(function(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:TZN,year:"numeric",month:"2-digit",day:"2-digit"})}catch(e){return null}})();
+var FMT_H=(function(){try{return new Intl.DateTimeFormat("es-CL",{timeZone:TZN,hour:"2-digit",minute:"2-digit",hour12:false})}catch(e){return null}})();
 function nowMs(){return Date.now()+SKEW}
 function chileYmd(t){var d=new Date(t);if(FMT_D){try{var o={};FMT_D.formatToParts(d).forEach(function(x){o[x.type]=x.value});if(o.year&&o.month&&o.day)return o.year+"-"+o.month+"-"+o.day}catch(e){}}return ymd(d)}
 function today(){return chileYmd(nowMs())}
@@ -938,7 +938,8 @@ var Q=Promise.resolve();
 function sync(ch){Q=Q.then(function(){var o={},cs={};ch.forEach(function(x){o["d:"+x.p]=x.d==null?null:x.d;var c=x.p.slice(0,x.p.lastIndexOf("/"));(cs[c]=cs[c]||[]).push(x)});
 return get(Object.keys(cs).map(function(c){return"l:"+c})).then(function(L){Object.keys(cs).forEach(function(c){var l=L["l:"+c];if(!Array.isArray(l))return;cs[c].forEach(function(x){var id=x.p.slice(c.length+1),i=-1;for(var j=0;j<l.length;j++)if(l[j].id===id){i=j;break}
 if(x.d==null){if(i>=0)l.splice(i,1)}else if(i>=0)l[i]={id:id,data:x.d};else{l.push({id:id,data:x.d});l.sort(function(a,b){return a.id<b.id?-1:1})}});o["l:"+c]=l});return put(o)})}).catch(function(){});return Q}
-return{get:get,put:put,sync:sync}})();
+function clear(){return db().then(function(d){if(!d)return;return new Promise(function(res){try{var t=d.transaction("d","readwrite");t.objectStore("d").clear();t.oncomplete=t.onerror=t.onabort=function(){res()}}catch(e){res()}})})}
+return{get:get,put:put,sync:sync,clear:clear}})();
 function appErr(m){return/\bconsulta: /.test(m)?"ro":/\brol: /.test(m)?"rol":/acceso:/.test(m)?"denied":/invalid_argument|\bapp: /.test(m)?"invalid_argument":/lock|bloque|too many|demasiad|timed out|tiempo|quota|cuota/i.test(m)?"resource_exhausted":"unavailable"}
 function appFetch(fn,args,ms){var ac=null;try{ac=new AbortController()}catch(e){}var tm=setTimeout(function(){try{if(ac)ac.abort()}catch(e){}},ms||25000);
 return fetch(APIURL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({fn:fn,args:[TOK||"",""].concat(args||[])}),redirect:"follow",cache:"no-store",credentials:"omit",signal:ac?ac.signal:undefined})
@@ -960,7 +961,8 @@ return appFetch(fn,args,fn==="apiEntrega"?60000:25000).then(function(r){if(fn===
 function isGas(){return true}
 /* acceso aprobado guardado en el teléfono: permite abrir la app sin señal; con señal se revisa de nuevo */
 function appMe(){try{var o=JSON.parse(LS.getItem("eppapp-me")||"null");return o&&o.st==="APROBADO"&&o.dev===DEV?o:null}catch(e){return null}}
-function appMeSave(a){try{if(a&&a.st==="APROBADO"){var o=JSON.parse(JSON.stringify(a));o.dev=DEV;LS.setItem("eppapp-me",JSON.stringify(o))}else LS.removeItem("eppapp-me")}catch(e){}}
+/* si el administrador quita el acceso, se borra del teléfono la copia de los datos (dotación, entregas y firmas); las entregas sin enviar se conservan */
+function appMeSave(a){try{if(a&&a.st==="APROBADO"){var o=JSON.parse(JSON.stringify(a));o.dev=DEV;LS.setItem("eppapp-me",JSON.stringify(o))}else{LS.removeItem("eppapp-me");LS.removeItem("eppapp-pf");AC.clear()}}catch(e){}}
 function appAlive(){gasRun("apiAccessStatus",[]).then(function(a){if(a&&a.st==="APROBADO"){meSet(a);byLock();RR()}else if(a&&a.st)onDenied()}).catch(function(){})}
 /* con señal: deja en el teléfono las planillas y firmas de este mes y del anterior (para Registros sin señal) */
 function appPrefetch(){if(!LANOK||!ST)return;var t0=0;try{t0=+(LS.getItem("eppapp-pf")||0)}catch(e){}if(Date.now()-t0<3*3600000)return;try{LS.setItem("eppapp-pf",String(Date.now()))}catch(e){}
@@ -980,7 +982,7 @@ function myBod(){return MODE==="gas"&&ME&&ME.bod==="HUMEDA"?"H":""}
 function admOkUI(){return false;return!(MODE==="gas"&&ME&&ME.tp&&ME.tp!=="ADMINISTRACION")}
 function eppOkUI(){return!(MODE==="gas"&&ME&&ME.ep&&!ME.ep.ok)}
 function NOEPP(){return"🔒 Este equipo no está habilitado para entregar EPP"+(ME&&ME.ep&&ME.ep.why?" ("+ME.ep.why+")":"")+". Solo entregan EPP los bodegueros, el expeditor y quienes el administrador autorice en Administración → Accesos."}
-function meSet(a){if(!a||a.st!=="APROBADO")return;ME=a;appMeSave(a);CANW=a.tp!=="CONSULTA";document.body.classList.toggle("ro",!CANW);banner(!CANW?"Acceso de solo consulta: este equipo puede ver las entregas, planillas y registros, pero no registrar entregas ni cambiar datos.":"");byLock();if(VIEW==="adm"&&!admOkUI())go("home");RR()}
+function meSet(a){if(!a||a.st!=="APROBADO")return;ME=a;appMeSave(a);meSave(a);CANW=a.tp!=="CONSULTA";document.body.classList.toggle("ro",!CANW);banner(!CANW?"Acceso de solo consulta: este equipo puede ver las entregas, planillas y registros, pero no registrar entregas ni cambiar datos.":"");byLock();if(VIEW==="adm"&&!admOkUI())go("home");RR()}
 function meRefresh(){if(MODE!=="gas")return Promise.resolve();return gasRun("apiAccessStatus",[]).then(function(a){if(a&&a.st==="APROBADO")meSet(a)}).catch(function(){})}
 setInterval(function(){if(MODE==="gas"&&ME&&!document.hidden)meRefresh()},180000);
 /* «Entregado por»: el nombre del acceso de este equipo (no se escribe a mano) */
@@ -999,7 +1001,7 @@ function getD(p){return new Promise(function(res,rej){GQ.push({p:p,res:res,rej:r
 function flushG(){GT=null;var q=GQ;GQ=[];var ps=[];q.forEach(function(x){if(ps.indexOf(x.p)<0)ps.push(x.p)});
 for(var i=0;i<ps.length;i+=50)(function(ch){rt(function(){return gasRun("apiGetMany",[ch])}).then(function(r){var d=(r&&r.d)||{},ms=(r&&r.miss)||[];q.forEach(function(x){if(ch.indexOf(x.p)>=0){if(ms.indexOf(x.p)>=0)x.rej({code:"unavailable",message:"Sin conexión y sin copia en el teléfono"});else x.res(d[x.p]==null?null:d[x.p])}})}).catch(function(e){q.forEach(function(x){if(ch.indexOf(x.p)>=0)x.rej(e)})})})(ps.slice(i,i+50))}
 function loadCol(c){return rt(function(){return gasRun("apiList",[c])}).then(function(r){var w=CWt[c];if(!w)return;w.m={};((r&&r.l)||[]).forEach(function(x){w.m[x.id]=x.data});w.ok=true;fireC(c)}).catch(function(){})}
-function apply(ch){ch.forEach(function(x){var d=x.d==null?null:x.d;fireD(x.p,d);var c=par(x.p),w=CWt[c],id=x.p.slice(c.length+1);if(w){if(d==null)delete w.m[id];else w.m[id]=d;fireC(c)}})}
+function apply(ch){homeCh(ch);ch.forEach(function(x){var d=x.d==null?null:x.d;fireD(x.p,d);var c=par(x.p),w=CWt[c],id=x.p.slice(c.length+1);if(w){if(d==null)delete w.m[id];else w.m[id]=d;fireC(c)}})}
 function resync(){Object.keys(DW).forEach(function(p){getD(p).then(function(d){fireD(p,d)}).catch(function(){})});Object.keys(CWt).forEach(loadCol)}
 function poll(){if(busy)return;busy=true;clearTimeout(timer);var t0=Date.now();gasRun("apiSync",[SEQ==null?-1:SEQ]).then(function(r){busy=false;fails=0;if(r&&r.now)setSkew(r.now,Date.now()-t0);if(!LANOK){LANOK=true;fresh();conn();if(APPCACHED){APPCACHED=false;resync()}setTimeout(flushOutbox,600);setTimeout(appPrefetch,4000)}
 if(r){if(SEQ!=null&&r.reset)resync();else if(r.ch&&r.ch.length)apply(r.ch);SEQ=r.seq}sched()}).catch(function(e){busy=false;if(e&&e.code==="denied"){onDenied();return}fails++;if(LANOK&&fails>1){LANOK=false;conn()}sched()})}
@@ -1214,8 +1216,8 @@ var LASTDAY="";
 function render(){conn();hdr();fillFilters();navUI();
 if(VIEW==="home")rHome();else if(VIEW==="mod"){tabsUI();gMod();if(SUB==="ent"){if(isCol()){$("tEnt").hidden=true;$("tCol").hidden=false;rCol()}else{$("tCol").hidden=true;$("tEnt").hidden=false;rEnt()}}else if(SUB==="reg")rReg();else if(SUB==="pla")rPla();else if(SUB==="mes")rMes();else if(SUB==="tur")rTur();else if(SUB==="hum")rHum();else rHis()}else if(VIEW==="adm")rAdm()}
 function hdr(){$("hLogo").src=LOGOS.epp||LOGO0;$("pLogo").src=LOGOS.epp||LOGO0;var c=cfgOf("epp");$("hSub").textContent=c.title+" · Contrato "+c.ctr;$("pSub").textContent=c.title+" · Contrato N° "+c.ctr;$("pDate").textContent=SKEWOK||MODE!=="gas"?"Hoy es "+dFull(today())+(MODE==="gas"?" (hora de Chile según Google)":""):""}
-function rHome(){var t=today(),h=modList().map(function(mi){var c=watchMonth(curM(),mi.id),n=0,s=0;Object.keys(c.docs).forEach(function(k){ensOf(c.docs[k],t,t).forEach(function(e){n++;if(e.f)s++})});var ob=outbox().filter(function(o){return o.mod===mi.id}).length;
-return'<div class="door'+(mi.test?' test':'')+'"><span class="ic">'+esc(mi.ic||"📋")+'</span><b>'+esc(mi.name)+'</b><span class="st">'+(!ST?"Conectando…":mi.t==="col"?colHome(mi):!c.ready?"Cargando…":"Hoy: "+n+" entrega(s), "+s+" firmada(s)"+(ob?" · "+ob+" por enviar":""))+'</span><div class="acts">'+(CANW?'<button type="button" class="pri" data-go="mod|'+esc(mi.id)+'|ent">Entregar</button><button type="button" data-go="mod|'+esc(mi.id)+'|pla">Registros</button>':'<button type="button" class="pri" data-go="mod|'+esc(mi.id)+'|mes">Ver entregas</button><button type="button" data-go="mod|'+esc(mi.id)+'|pla">Planillas</button>')+'</div></div>'}).join("");
+function rHome(){var t=today(),h=modList().map(function(mi){var c=homeOn()?MC[mi.id+"|"+curM()]||{docs:{},ready:false}:watchMonth(curM(),mi.id),hm=c.ready?null:homeOf(mi.id),n=0,s=0;if(c.ready)Object.keys(c.docs).forEach(function(k){ensOf(c.docs[k],t,t).forEach(function(e){n++;if(e.f)s++})});else if(hm){n=hm.n||0;s=hm.s||0}var ob=outbox().filter(function(o){return o.mod===mi.id}).length;
+return'<div class="door'+(mi.test?' test':'')+'"><span class="ic">'+esc(mi.ic||"📋")+'</span><b>'+esc(mi.name)+'</b><span class="st">'+(!ST?"Conectando…":mi.t==="col"?colHome(mi):!c.ready&&!hm?"Cargando…":"Hoy: "+n+" entrega(s), "+s+" firmada(s)"+(hm&&!HOMEF?" · actualizando…":"")+(ob?" · "+ob+" por enviar":""))+'</span><div class="acts">'+(CANW?'<button type="button" class="pri" data-go="mod|'+esc(mi.id)+'|ent">Entregar</button><button type="button" data-go="mod|'+esc(mi.id)+'|pla">Registros</button>':'<button type="button" class="pri" data-go="mod|'+esc(mi.id)+'|mes">Ver entregas</button><button type="button" data-go="mod|'+esc(mi.id)+'|pla">Planillas</button>')+'</div></div>'}).join("");
 var d=$("doors");if(d.dataset.h!==h){d.innerHTML=h;d.dataset.h=h}
 $("pAdm").hidden=!admOkUI();$("pStat").textContent=(MODE==="lan"&&LANINFO&&LANINFO.urls&&LANINFO.urls.length?"Dirección para otros equipos: "+LANINFO.urls.join("  ·  "):"")}
 /* ---------- filtros ---------- */
@@ -1325,12 +1327,12 @@ function wr(){var o=clone(j.pf);o.ts=nowMs();o.en={};o.en[j.id]=j.e;if(j.tl)o.tl
 return c.then(wr).then(function(){return addIdx(j.m,j.mod)}).then(function(){return verifyEntry(j)}).then(function(ok){if(ok)return used;
 return(j.sig?putDaySig(j.m,j.k,j.d,j.sig,j.mod):Promise.resolve()).then(wr).then(function(){return verifyEntry(j)}).then(function(ok2){if(!ok2)throw{code:"verify",message:"No se pudo confirmar que la entrega quedó guardada. Revisa la conexión e intenta de nuevo."};return used})})}
 /* cola de envío: si no hay conexión, la entrega queda en este equipo y se envía sola después */
-var OBK="epp4-outbox",OBUSY=false;
+var OBK="epp4-outbox",OBUSY=false,OBI=0;
 function outbox(){try{return JSON.parse(LS.getItem(OBK)||"[]")||[]}catch(e){return[]}}
 function outboxSet(l){try{LS.setItem(OBK,JSON.stringify(l))}catch(e){}}
-function flushOutbox(){var l=outbox();if(OBUSY||!l.length||!ST||MODE==="local"||MODE==="wait")return;OBUSY=true;var j=l[0];
+function flushOutbox(){var l=outbox();if(OBUSY||!l.length||!ST||MODE==="local"||MODE==="wait")return;OBUSY=true;var j=l[OBI%l.length];
 commitEntry(j).then(function(){outboxSet(outbox().filter(function(x){return x.id!==j.id}));OBUSY=false;msg("Se envió una entrega que estaba guardada en este equipo ("+j.pf.n+").",true);RR();setTimeout(flushOutbox,300)})
-.catch(function(e){OBUSY=false;if(e&&(e.code==="locked"||e.code==="invalid_argument")){outboxSet(outbox().filter(function(x){return x.id!==j.id}));appRej(j,errTxt(e));msg("Una entrega guardada en el teléfono fue rechazada por el servidor: "+errTxt(e))}RR()})}
+.catch(function(e){OBUSY=false;OBI++;if(e&&(e.code==="locked"||e.code==="invalid_argument")){OBI=0;outboxSet(outbox().filter(function(x){return x.id!==j.id}));appRej(j,errTxt(e));msg("Una entrega guardada en el teléfono fue rechazada por el servidor: "+errTxt(e))}RR()})}
 setInterval(flushOutbox,15000);window.addEventListener("online",function(){if(ST&&ST.resume)ST.resume();setTimeout(flushOutbox,1500)});window.addEventListener("offline",function(){LANOK=false;conn()});
 var BUSY=false,FORCE=0,FORCEV=0;
 function eSave(signed){if(BUSY)return;if(!ST){msg("Todavía conectando con el servidor…");return}if(!CANW){msg("Tu acceso es solo de lectura.");return}if(CUR==="epp"&&!eppOkUI()){msg(NOEPP());return}
@@ -1705,7 +1707,6 @@ var DL=null;
 function dlReady(){["rPr","hPr","wPr"].forEach(function(i){$(i).hidden=INART});["aBk","mXl","wXl","wPd","rPd","hPd"].forEach(function(i){if(!DL)$(i).title="La descarga no está disponible aquí"})}
 
 /* ---------- ADMINISTRACIÓN (con contraseña) ---------- */
-var UNLOCK=false,W2=null;
 function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a))}var mp=Math.pow,mw=mp(2,32),i,j,res="",words=[],abl=ascii.length*8,hash=[],k=[],pc=0,ic={};
 for(var c=2;pc<64;c++){if(!ic[c]){for(i=0;i<313;i+=c)ic[i]=c;hash[pc]=(mp(c,0.5)*mw)|0;k[pc++]=(mp(c,1/3)*mw)|0}}
 hash=hash.slice(0,8);ascii+="\x80";while(ascii.length%64-56)ascii+="\x00";
@@ -1842,7 +1843,6 @@ function zAct(full,x){var xk=(x||[]).map(zKey),l=full.filter(function(s){return 
 /* empaque: unidad suelta, caja o pack */
 var EMPN={caja:"Caja",pack:"Pack",unidad:"Unidad suelta"};
 function empOf(mod,n){var st=STOCKS[mod],v=st?rowMap(st.ck,n):null;if(v==="caja"||v==="pack"||v==="unidad")return v;return cxOf(mod,n)?"caja":""}
-function tzOf(mod,n){var st=STOCKS[mod],o=st?rowMap(st.tz,n):null;return o&&typeof o==="object"?o:null}
 /* vida útil en días: cada cuánto se cambia normalmente un artículo */
 function vuOf(mod,n){var st=STOCKS[stkMod(mod)],v=st?rowMap(st.vu,n):null;return v==null||v===""||!(+v>0)?null:+v}
 function umOf(mod,n){var st=STOCKS[stkMod(mod)],v=st?rowMap(st.um,n):null;return v==="par"?"par":"unidad"}
@@ -1853,21 +1853,19 @@ function numTxt(v){return v==null||isNaN(v)?"":String(Math.round(v)).replace(/\B
 function moneyIn(s){s=String(s==null?"":s).replace(/[$\s]/g,"");if(!s)return null;if(/,/.test(s))s=s.replace(/\./g,"").replace(",",".");else s=s.replace(/\.(?=\d{3}(\D|$))/g,"");if(!/^\d+(\.\d+)?$/.test(s))return NaN;var v=Number(s);return isFinite(v)&&v<1e10?Math.round(v):NaN}
 /* retiros: por artículo y por talla (la talla se compara sin mayúsculas, espacios ni “T”) */
 function tally(docs,d0,o,z,h,hz){function ad(HU,name,q,tl){var key=nz(name),s=zKey(tl),zz=z[key]||(z[key]={});o[key]=(o[key]||0)+q;zz[s]=(zz[s]||0)+q;if(HU){h[key]=(h[key]||0)+q;var hh=hz[key]||(hz[key]={});hh[s]=(hh[s]||0)+q}}Object.keys(docs).forEach(function(k){ensOf(docs[k],d0).forEach(function(e){var HU=!!h&&e.bod==="H";(e.q||[]).forEach(function(r){ad(HU,r[0],+r[1]||0,r[2])});(e.x||[]).forEach(function(x){if(x&&x[0]&&+x[1])ad(HU,x[0],+x[1],"")})})})}
-function stkPast(mod,d0){var c=STKP[mod];if(c&&c.d0===d0&&(c.busy||Date.now()-c.at<600000))return c.ready?c.past:null;
-c=STKP[mod]={d0:d0,at:Date.now(),busy:true,ready:false,past:{},pz:{},ph:{},phz:{}};var cm=curM(),ms=Object.keys(MONTHSBY[mod]||{}).filter(function(m){return m>=d0.slice(0,7)&&m<cm}).sort();
+function stkPast(mod,d0){var cm=curM(),c=STKP[mod];if(c&&c.d0===d0&&c.cm===cm&&(c.busy||Date.now()-c.at<600000))return c.ready?c.past:null;
+c=STKP[mod]={d0:d0,cm:cm,at:Date.now(),busy:true,ready:false,past:{},pz:{},ph:{},phz:{}};var ms=Object.keys(MONTHSBY[mod]||{}).filter(function(m){return m>=d0.slice(0,7)&&m<cm}).sort();
 (async function(){var o={},z={},h={},hz={};for(var i=0;i<ms.length;i++){var m=ms[i],docs=null,mc=mcOf(m,mod);if(mc)docs=mc.docs;else{docs={};(await ST.list(PATH.pc(m,mod))).forEach(function(d){docs[d.id]=d.data})}tally(docs,d0,o,z,h,hz)}
 c.past=o;c.pz=z;c.ph=h;c.phz=hz;c.ready=true;c.busy=false;RR()})().catch(function(){c.busy=false;c.at=0});return null}
-function stkCur(mod,d0,z){var c=watchMonth(curM(),mod),o={};if(!c.ready)return null;tally(c.docs,d0,o,z||{});return o}
 var RETC={};
 /* se recalcula solo cuando cambian las entregas del mes, los meses anteriores o la fecha de inicio */
 function retAll(mod,d0){var p=stkPast(mod,d0);if(!p)return null;var c=watchMonth(curM(),mod);if(!c.ready)return null;var sp=STKP[mod],ck=RETC[mod];if(ck&&ck.d0===d0&&ck.docs===c.docs&&ck.sp===sp&&ck.p===p)return ck.v;
 var z=clone(sp.pz||{}),o0={},h=clone(sp.ph||{}),hz=clone(sp.phz||{});tally(c.docs,d0,o0,z,h,hz);var o=clone(p);Object.keys(o0).forEach(function(k){o[k]=(o[k]||0)+o0[k]});var v={o:o,z:z,h:h,hz:hz};RETC[mod]={d0:d0,docs:c.docs,sp:sp,p:p,v:v};return v}
 function retOf(mod){var st=STOCKS[mod];if(!st)return null;var a=retAll(mod,iso(st.d0)?st.d0:"2000-01-01");return a?a.o:null}
-function retZOf(mod){var st=STOCKS[mod];if(!st)return null;var a=retAll(mod,iso(st.d0)?st.d0:"2000-01-01");return a?a.z:null}
 /* ---------- BODEGA HÚMEDA: traspasos desde la seca y su stock ----------
    Húmeda = traspasos recibidos − lo entregado por equipos de la húmeda · Seca = total − traspasos − lo entregado por equipos de la seca */
 var TRW={},TR0="2026-12";
-function trMonths(d0){var a=String(d0||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(a)||a<TR0)a=TR0;var cm=curM(),l=[];for(var m=a,i=0;m<=cm&&i<48;i++,m=mAdd(m,1))l.push(m);return l}
+function trMonths(d0){var a=String(d0||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(a)||a<TR0)a=TR0;var cm=curM(),l=[];for(var m=a,i=0;m<=cm&&i<240;i++,m=mAdd(m,1))l.push(m);return l}
 function trDoc(mod,m){var key=mod+"|"+m,c=TRW[key];if(c)return c;if(!ST)return{data:null,ready:false,v:0};c=TRW[key]={data:null,ready:false,v:0};c.un=ST.watchDoc(PATH.tr(m,mod),function(d){c.data=d;c.ready=true;c.v++;RR()},function(){c.ready=true;RR()});return c}
 var TRC={};
 function trAll(mod,d0){var ms=trMonths(d0),cs=ms.map(function(m){return trDoc(mod,m)});if(cs.some(function(c){return!c.ready}))return null;var key=d0+"|"+cs.map(function(c){return c.v}).join(","),mc=TRC[mod];if(mc&&mc.k===key)return mc.v;
@@ -1880,12 +1878,9 @@ function tzB(mod,n,b){var st=STOCKS[mod],o=st?rowMap(b==="H"?st.htz:st.tz,n):nul
 function bLeft(mod,n,b){var x=hData(mod);if(!x)return null;var k=nz(n),t=totB(mod,n,b),tr=x.t.o[k]||0,hd=(x.a.h||{})[k]||0;if(b==="H"){if(t==null&&!tr&&!hd&&totB(mod,n,"S")==null)return null;return(t||0)+tr-hd}if(t==null)return null;return t-tr-((x.a.o[k]||0)-hd)}
 function bzLeft(mod,n,s,b){var x=hData(mod);if(!x)return null;var k=nz(n),zk=zKey(s),tz=tzB(mod,n,b),t=null;if(tz)Object.keys(tz).forEach(function(q){if(q!=="—"&&zKey(q)===zk)t=(t||0)+(+tz[q]||0)});var tr=(x.t.z[k]||{})[zk]||0,hd=((x.a.hz||{})[k]||{})[zk]||0;
 if(b==="H"){var tzS=tzB(mod,n,"S");if(t==null&&!tr&&!hd&&!(tzS&&Object.keys(tzS).length))return null;return(t||0)+tr-hd}if(!tz||!Object.keys(tz).length)return null;return(t||0)-tr-((((x.a.z||{})[k]||{})[zk]||0)-hd)}
-function hLeft(mod,n){return bLeft(mod,n,"H")}
-function hzLeft(mod,n,s){return bzLeft(mod,n,s,"H")}
 function sLeft(mod,n){return bLeft(mod,n,"S")}
 /* artículos que están en el stock pero no en la lista de la planilla (se entregan como «otros artículos de bodega») */
 function stkX(mod){var st=STOCKS[mod]||{},seen={},o=[];(cfgOf(mod).items||[]).forEach(function(n){seen[nz(n)]=1});(st.xi||[]).concat(st.t||[],st.ht||[]).forEach(function(r){if(r&&r[0]&&!seen[nz(r[0])]){seen[nz(r[0])]=1;o.push(r[0])}});return o}
-function totOf(mod,n){var st=STOCKS[mod];if(!st||!st.t)return null;var t=null;st.t.forEach(function(r){if(nz(r[0])===nz(n))t=+r[1]||0});return t}
 function stockLeft(n){return bLeft(CUR,n,myBod()==="H"?"H":"S")}
 function zLeft(mod,n,s){return bzLeft(mod,n,s,myBod()==="H"?"H":"S")}
 function cxOf(mod,n){var st=STOCKS[mod];if(!st||!st.cx)return null;var u=null;st.cx.forEach(function(r){if(nz(r[0])===nz(n))u=+r[1]||null});return u}
@@ -1928,7 +1923,6 @@ kHUI(rows);if(KV==="T")return;var sig=JSON.stringify([KMOD,KV,q,gas,rows,tzTypes
 function ttSel(x){var tl=tzTypes(),h='<option value="">Sin tallas</option>'+tl.map(function(t){return'<option value="'+esc(t.id)+'"'+(t.id===x.tt?" selected":"")+'>'+esc(t.n)+'</option>'}).join("");if(x.tt&&!tzType(x.tt))h+='<option value="'+esc(x.tt)+'" selected>(tipo borrado)</option>';return'<select class="ktt" data-ktt="'+esc(x.n)+'" aria-label="Tallas de '+esc(x.n)+'">'+h+'</select>'+(x.full?'<div class="zch" role="group" aria-label="Tallas que se usan de '+esc(x.n)+'">'+x.full.map(function(s){var on=(x.zx||[]).map(zKey).indexOf(zKey(s))<0;return'<button type="button" class="'+(on?"on":"")+'" aria-pressed="'+on+'" data-zt="'+esc(x.n)+'" data-zc="'+esc(s)+'" title="'+(on?"Se usa · toca para descartarla":"Descartada · toca para volver a usarla")+'">'+esc(s)+'</button>'}).join("")+'</div>':'')}
 function umSel(x){return'<select class="kum" data-kum="'+esc(x.n)+'" aria-label="Medida de '+esc(x.n)+'"><option value="unidad"'+(x.um!=="par"?" selected":"")+'>Unidad</option><option value="par"'+(x.um==="par"?" selected":"")+'>Par</option></select>'}
 function empCell(x){var b=function(t){return'<button type="button" class="lnk" data-ku="'+esc(x.n)+'">'+t+'</button>'};if(x.emp==="unidad")return'<span class="emp">Unidad suelta</span> '+b("Cambiar");if(x.u)return'<b>'+(EMPN[x.emp]||"Caja")+' ×'+x.u+(x.um==="par"?" pares":"")+'</b> '+b("Cambiar");return b("Definir")}
-function boxOk(x){return!!x.u&&x.emp!=="unidad"}
 function boxPh(x){return boxOk(x)?(x.emp==="pack"?"packs":"cajas"):"—"}
 function boxTi(x){return boxOk(x)?'':' disabled title="'+(x.emp==="unidad"?"Llega como unidad suelta: usa + Ingreso":"Primero define el empaque (caja o pack)")+'"'}
 function oddBtn(x,z){return x.emp==="unidad"?'':'<button type="button" data-kx="'+esc(x.n)+'"'+(z!=null?' data-kz="'+esc(z)+'"':'')+'>'+(x.emp==="pack"?"Pack distinto":"Caja distinta")+'</button>'}
@@ -2420,8 +2414,6 @@ $("coDN").addEventListener("click",function(e){var b=e.target.closest("[data-dn]
 function grpLab(g){var l=abLab(g);return l==="Transversal"?"Transversales":l}
 /* transversales: trabajan de lunes a jueves; su hoja va por semana calendario. Para la semana de turno que empieza el miércoles a,
    se ofrecen los dos lunes que la tocan: el de esa misma semana (a-2) y el que cae dentro del turno (a+5). */
-function regTwOpts(a){return[addD(a,-2),addD(a,5)]}
-function regTwDef(a){var o=regTwOpts(a);return o[1]<=today()?o[1]:o[0]}
 function regTwDays(m,c){return colDays(m).filter(function(d){return c.dt.indexOf(pD(d).getDay())>=0})}
 function regResp(secs){var c={},best="";secs.forEach(function(s){Object.keys(s.D).forEach(function(k){Object.keys(s.D[k]).forEach(function(d){var n=byName(s.D[k][d].by);if(n&&n!=="Tú")c[n]=(c[n]||0)+1})})});Object.keys(c).forEach(function(n){if(!best||c[n]>c[best])best=n});return best}
 async function regPdf(secs,o){var L=window.PDFLib;if(!L)throw new Error("nolib");
@@ -2694,6 +2686,8 @@ if(el.dataset.h!==h){el.innerHTML=h;el.dataset.h=h}el.value=TR.k||""}
 function hmItems(mod){var its=(cfgOf(mod).items||[]).concat(stkX(mod)),h=its.map(function(n){var l=sLeft(mod,n);return'<option value="'+esc(n)+'">'+esc(n)+(l==null?"":" · seca: "+l)+'</option>'}).join(""),el=$("hmI"),pv=el.value;
 if(el.dataset.h!==h&&document.activeElement!==el){el.innerHTML='<option value="">Elige un artículo…</option>'+h;el.dataset.h=h;el.value=pv}hmZ()}
 /* artículos que llegan en cajas o packs (leche, jugo, galletas…): el traspaso se puede contar en cajas y se guarda en unidades */
+/* ¿el artículo llega en caja o pack con unidades definidas? (lo usan la tabla y el Excel del stock) */
+function boxOk(x){return!!x.u&&x.emp!=="unidad"}
 function bxOf(n){var m=stkMod(CUR),u=cxOf(m,n);return u&&u>1&&empOf(m,n)!=="unidad"?u:0}
 function bxW(n,q){var p=empOf(stkMod(CUR),n)==="pack";return q===1?(p?"pack":"caja"):(p?"packs":"cajas")}
 function bxLab(n,v){var u=bxOf(n);if(!u||v<u)return"";return v%u===0?(v/u)+" "+bxW(n,v/u):"≈ "+(Math.floor(v/u*10)/10).toString().replace(".",",")+" "+bxW(n,2)}
@@ -2768,8 +2762,8 @@ $("coNx").onclick=function(){var b=[].filter.call($("coL").querySelectorAll(".cr
 function colInit(id,items){var st=STOCKS[id];if(st&&st.t)return Promise.resolve();var cx=[],ck=[],log=[],t=nowMs();items.forEach(function(n){if(/^(LECHE|JUGO)\b/.test(nz(n))){cx.push([n,12]);ck.push([n,"caja"]);log.push({ts:t,n:n,upc:12,emp:"caja",by:myId()||"n:Configuración inicial"})}});
 return ST.set(PATH.stock(id),{d0:curM()+"-01",t:[],cx:cx,ck:ck,log:log,ts:t})}
 /* ---------- portada ---------- */
-function colHome(mi){var a=wStart(today()),b=addD(a,6),ms=[a.slice(0,7)];if(b.slice(0,7)!==ms[0])ms.push(b.slice(0,7));var ks={},ready=true;ms.forEach(function(m){var c=watchMonth(m,mi.id);if(!c.ready)ready=false;Object.keys(c.docs).forEach(function(k){if(ensOf(c.docs[k],a,b).length)ks[k]=1})});
-return ready?"Esta semana: "+Object.keys(ks).length+" trabajador(es) con colación":"Cargando…"}
+function colHome(mi){var a=wStart(today()),b=addD(a,6),ms=[a.slice(0,7)];if(b.slice(0,7)!==ms[0])ms.push(b.slice(0,7));var ks={},ready=true;ms.forEach(function(m){var c=homeOn()?MC[mi.id+"|"+m]||{docs:{},ready:false}:watchMonth(m,mi.id);if(!c.ready)ready=false;Object.keys(c.docs).forEach(function(k){if(ensOf(c.docs[k],a,b).length)ks[k]=1})});
+var hm=ready?null:homeOf(mi.id);if(hm&&hm.w!=null)return"Esta semana: "+hm.w+" trabajador(es) con colación"+(HOMEF?"":" · actualizando…");return ready?"Esta semana: "+Object.keys(ks).length+" trabajador(es) con colación":"Cargando…"}
 /* ---------- informe del turno: un renglón por trabajador ---------- */
 function wGroup(rows){if(!isCol())return rows;var o={},l=[];rows.forEach(function(r){var g=o[r.k];if(!g){g=o[r.k]={k:r.k,p:r.p,f:r.f,e:{id:"g-"+r.k,d:r.e.d,d2:r.e.d,n:0,q:[],x:[],f:1,ts:r.e.ts}};l.push(g)}var e=g.e;e.n++;if(r.e.d<e.d)e.d=r.e.d;if(r.e.d>e.d2)e.d2=r.e.d;if(!r.e.f)e.f=0;(r.e.q||[]).forEach(function(q){var x=e.q.filter(function(y){return nz(y[0])===nz(q[0])})[0];if(x)x[1]+=+q[1]||0;else e.q.push([q[0],+q[1]||0])})});return l}
 function wDl(e,long){return e.n>1?dLab(e.d)+" a "+dLab(e.d2)+" ("+e.n+" días)":long?dLong(e.d):dLab(e.d)}
@@ -2951,16 +2945,17 @@ ST.watchDoc(PATH.logo(id),function(d){if(d&&d.data)LOGOS[id]=d.data;else delete 
 ST.watchDoc(PATH.idx(id),function(d){MONTHSBY[id]=(d&&d.m)||{};if(id===CUR)MONTHS=MONTHSBY[id];RR()});
 ST.watchDoc(PATH.stock(id),function(d){STOCKS[id]=d&&d.t?d:null;RR()});
 if(isCol(id))ST.watchDoc("cfg/col-"+id,function(d){if(d&&d.r)COLC[id]=d;else delete COLC[id];RR()});
-watchMonth(curM(),id)}
+if(!homeOn()||id==="epp")watchMonth(curM(),id)}
 function startSubs(){subMod("epp");
-ST.watchDoc("cfg/mods",function(d){var l=(d&&Array.isArray(d.list)&&d.list.length)?d.list.map(clone):defMods();if(!l.some(function(x){return x.id==="epp"}))l=defMods().concat(l);MODS=l.filter(function(m){return m.id!=="prueba"});TESTON=!(d&&d.test===0);TESTMOD.hid=TESTON?0:1;MODS.forEach(function(m){if(m.id==="epp")subMod(m.id)});
+if(homeOn()){var mc=null;try{mc=JSON.parse(LS.getItem("epp6-mods")||"null")}catch(e){}if(mc&&Array.isArray(mc.list)&&!MODS.length){MODS=mc.list.filter(function(m){return m&&m.id&&m.id!=="prueba"});TESTON=mc.test!==0;TESTMOD.hid=TESTON?0:1;MODS.forEach(function(m){subMod(m.id)})}}
+ST.watchDoc("cfg/mods",function(d){if(d&&homeOn())try{LS.setItem("epp6-mods",JSON.stringify({list:d.list||[],test:d.test}))}catch(e){}var l=(d&&Array.isArray(d.list)&&d.list.length)?d.list.map(clone):defMods();if(!l.some(function(x){return x.id==="epp"}))l=defMods().concat(l);MODS=l.filter(function(m){return m.id!=="prueba"});TESTON=!(d&&d.test===0);TESTMOD.hid=TESTON?0:1;MODS.forEach(function(m){if(m.id==="epp")subMod(m.id)});
 if(INITH){var r=parseHash(INITH);INITH=null;if(r.v!=="home"&&!(r.v===VIEW&&(r.v!=="mod"||(r.m===CUR&&r.s===SUB)))){show(r);return}}if(VIEW==="mod"&&!modInfo(CUR))go("home");else if(VIEW==="mod")wLabels();navUI();RR()});
 ST.watchDoc("cfg/admin",function(d){ADM=d&&(d.hash||d.set)?{salt:d.salt,hash:d.hash,set:1}:null;ADMOK=true;RR()});
 ST.watchDoc("cfg/motivos",function(d){MOT=d&&Array.isArray(d.l)&&d.l.length?d:null;RR()});
 ST.watchDoc("cfg/tallas",function(d){TZ=d&&Array.isArray(d.tipos)&&d.tipos.length?d:null;RR()});
 ST.watchDoc("cfg/dotprev",function(d){DPREV=d?1:null;RR()});
 var DTS=-1;ST.watchDoc("cfg/dot",function(d){if(!d){if(DTS!==0){DTS=0;P=P0;DOT={src:null,ts:0,del:false};idxP();RR()}return}if(d.ts===DTS)return;var my=d.ts;DTS=my;
-(async function(){var pp=[];for(var i=0;i<(d.n||0);i++){var c=await ST.get("cfg/dot/c/"+i);if(!c||!c.P)return;pp=pp.concat(c.P)}if(DTS!==my)return;if(d.cnt!=null&&pp.length!==d.cnt)return;P=sortP(pp);DOT={src:d.inc?null:(d.src||"Excel"),ts:d.ts,del:!!d.del};idxP();if(SELK&&!PK[SELK]&&!EDIT)SELK="";RR()})().catch(function(){})});
+(async function(){var pp=[],cs=await Promise.all(Array.apply(null,Array(d.n||0)).map(function(_,i){return ST.get("cfg/dot/c/"+i)}));for(var i=0;i<cs.length;i++){var c=cs[i];if(!c||!c.P)return;pp=pp.concat(c.P)}if(DTS!==my)return;if(d.cnt!=null&&pp.length!==d.cnt)return;P=sortP(pp);DOT={src:d.inc?null:(d.src||"Excel"),ts:d.ts,del:!!d.del};idxP();if(SELK&&!PK[SELK]&&!EDIT)SELK="";RR()})().catch(function(){})});
 LOADT=setTimeout(function(){LOADT=null;conn();if((MODE==="server"||MODE==="gas")&&!FRESH)msg("No se puede llegar al servidor todavía: lo que ves puede no estar al día. Sigue intentando…")},12000)}
 async function pingLan(){if(!/^https?:$/.test(location.protocol))return null;try{var ac=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ac)ac.abort()},3500);var r=await fetch("api/ping",{cache:"no-store",signal:ac?ac.signal:undefined});clearTimeout(t);if(!r.ok)return null;var b=await r.json();return b&&b.epp?b:null}catch(e){return null}}
 function libFallback(){[["PDFLib","lib/pdf-lib.min.js"],["XLSX","lib/xlsx.full.min.js"]].forEach(function(a){if(window[a[0]])return;var s=document.createElement("script");s.src=a[1];document.head.appendChild(s)})}
@@ -2985,7 +2980,20 @@ gasRun("apiAccessRequest",[n,d,eqName(),gm,fmtRut(rr)]).then(function(r){$("gGo"
 $("gChk").onclick=function(){amsg("gMsg","Revisando…",true);check().then(function(){if(!done)amsg("gMsg",cur.st==="PENDIENTE"?"Todavía está pendiente.":"",true)})};
 tm=setInterval(function(){if(cur.st==="PENDIENTE"||cur.st==="ERROR")check()},15000);check()})}
 var DENIED=false;
-function onDenied(){if(DENIED)return;DENIED=true;appMeSave(null);accessGate().then(function(a){meSet(a);DENIED=false;if(ST&&ST.resume)ST.resume();RR()})}
+/* acceso aprobado recordado en este equipo: la página empieza a cargar sin esperar la revisión (que se hace en paralelo) */
+function meLoad(){try{var o=JSON.parse(LS.getItem("epp6-me")||"null");return o&&o.st==="APROBADO"&&o.dev===DEV?o:null}catch(e){return null}}
+function meSave(a){try{if(a&&a.st==="APROBADO"){var o=clone(a);o.dev=DEV;LS.setItem("epp6-me",JSON.stringify(o))}else LS.removeItem("epp6-me")}catch(e){}}
+function meCheck(){gasRun("apiAccessStatus",[]).then(function(a){if(a&&a.st==="APROBADO"){meSet(a);byLock();RR()}else if(a&&a.st&&a.st!=="ERROR")onDenied()}).catch(function(){})}
+/* portada: resumen de hoy de todas las planillas en una llamada; los meses completos se cargan después, de a uno */
+var HOME=null,HOMEF=false,HOMEB=false,HOMEQ=null,HPRE=false;
+function homeOn(){return MODE==="gas"&&!window.APPM}
+function homeLoad(){try{var o=JSON.parse(LS.getItem("epp6-home")||"null");if(o&&o.m&&o.t===today())HOME=o}catch(e){}}
+function homeGet(){if(!homeOn()||HOMEB||!ST)return;HOMEB=true;gasRun("apiHome",[]).then(function(r){HOMEB=false;if(r&&r.m){HOME=r;HOMEF=true;try{LS.setItem("epp6-home",JSON.stringify(r))}catch(e){}RR()}setTimeout(homePre,1200)}).catch(function(){HOMEB=false;setTimeout(homePre,1200)})}
+function homeCh(ch){if(!homeOn())return;if(ch.some(function(x){var m=/^(?:pl\/([^\/]+)\/)?meses\/(\d{4}-\d{2})\/personas\//.exec(x.p);return m&&!(MC[(m[1]||"epp")+"|"+m[2]]&&MC[(m[1]||"epp")+"|"+m[2]].ready)})){clearTimeout(HOMEQ);HOMEQ=setTimeout(homeGet,2500)}}
+function homeMs(mi){if(mi.t!=="col")return[curM()];var a=wStart(today()),b=addD(a,6),ms=[a.slice(0,7)];if(b.slice(0,7)!==ms[0])ms.push(b.slice(0,7));return ms}
+function homePre(){if(HPRE||!ST)return;HPRE=true;var l=modList(),i=0;(function nx(){if(i>=l.length)return;var cs=homeMs(l[i]).map(function(m){return watchMonth(m,l[i].id)}),t0=Date.now();i++;(function wt(){if(cs.every(function(c){return c.ready})||Date.now()-t0>30000)setTimeout(nx,250);else setTimeout(wt,250)})()})()}
+function homeOf(id){return HOME&&HOME.t===today()&&HOME.m&&HOME.m[id]||null}
+function onDenied(){if(DENIED)return;DENIED=true;appMeSave(null);meSave(null);try{LS.removeItem("epp6-home");LS.removeItem("epp6-mods")}catch(e){}accessGate().then(function(a){meSet(a);DENIED=false;if(ST&&ST.resume)ST.resume();RR()})}
 function banner(t){var b=$("banner");b.textContent=t||"";b.hidden=!t}
 async function boot(){var db=null;
 if(window.claude&&window.claude.use){try{db=await window.claude.use("db")}catch(e){db=null}}
@@ -3004,7 +3012,7 @@ if(DRPEND&&MODE!=="gas")draftLoad();
 dlReady();startSubs();RR();setTimeout(flushOutbox,2500);
 if(legacy())setTimeout(function(){if(legacy())msg("Este equipo tiene entregas guardadas de una versión anterior. Súbelas en Administración → Recuperar y respaldo.",true)},1500)}
 /* cambio de día (medianoche en Chile): se actualiza la pantalla sola */
-setInterval(function(){if(MODE==="gas"&&!SKEWOK)return;var t=today();if(LASTDAY&&t!==LASTDAY){W.start=wStart(t);if(!EDIT){var dk=null;try{dk=JSON.parse(LS.getItem(dkey())||"null")}catch(e){}if(dk&&dk.day!==t){eReset()}}msg("Comenzó un nuevo día: "+dFull(t)+".",true);[].forEach.call(document.querySelectorAll("select"),function(s){if(/^(rM|mM|bM2)$/.test(s.id))s.value=""});watchMonth(curM());RR()}LASTDAY=t},15000);
+setInterval(function(){if(MODE==="gas"&&!SKEWOK)return;var t=today();if(LASTDAY&&t!==LASTDAY){W.start=wStart(t);if(!EDIT){var dk=null;try{dk=JSON.parse(LS.getItem(dkey())||"null")}catch(e){}if(dk&&dk.day!==t){eReset()}}msg("Comenzó un nuevo día: "+dFull(t)+".",true);[].forEach.call(document.querySelectorAll("select"),function(s){if(/^(rM|mM|bM2)$/.test(s.id))s.value=""});watchMonth(curM());if(homeOn()){HPRE=false;homeGet()}RR()}LASTDAY=t},15000);
 window.addEventListener("beforeunload",function(){draftSave();fsaveNow()});
 document.addEventListener("visibilitychange",function(){if(document.hidden){draftSave();fsaveNow()}});
 setMod("epp");wLabels();fillFilters();renderIts();renderX();renderSel();draftLoad();show(fromHash());conn();
