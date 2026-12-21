@@ -53,7 +53,9 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
 ## Reglas para las apps Hidrojet
 
 - Cada una vive dentro de su carpeta (`/hidrojet-operador/`, `/hidrojet-supervisor/`) con su propio `sw.js` (alcance = su carpeta) y `manifest.webmanifest` con `id` propio.
-- Los archivos se generan con `build_all.py` del proyecto Informes Hidrojet; no editarlos a mano.
+- Los archivos se generan con `build.py` del proyecto Informes Hidrojet (el servidor de Apps Script debe estar en la misma versión o una posterior: se publica primero el servidor); no editarlos a mano.
+- Su `sw.js` solo borra las copias propias (`hidrojet-operador-*` / `hidrojet-supervisor-*`), nunca las de las otras apps del sitio. Los envíos pendientes se hacen bajo el candado `hj-flush` (página y envío en segundo plano no se pisan).
+- Cada app guarda su sesión aparte (`mi_hj_sess_op` / `mi_hj_sess_sup`); la cola de envíos y los borradores están en IndexedDB `mi_hj_srv`.
 - No llevan la dotación (nombres/RUT): la descargan del servidor de Apps Script.
 
 ## Reglas para la app Entrega de EPP
