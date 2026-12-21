@@ -45,6 +45,9 @@ La herramienta que la regenera (`pwa.py`) ya conserva `prevencion/`, `selector.j
 
 - Todo vive dentro de `/prevencion/`; su service worker tiene alcance `/prevencion/`.
 - **`prevencion/sw.js`** — en `activate`, la **primera vez** en cada teléfono (no existe la caché `prev-marca`) recarga una vez las ventanas de Prevención y crea esa marca. Así, si el Bloc de notas antiguo de la raíz abrió por error la dirección de Prevención, se corrige solo en un segundo. No quitarlo ni borrar la caché `prev-marca`; las actualizaciones normales de Prevención no recargan nada.
+- **`prevencion/app.js`** — la página de Prevención crea ella misma la caché `prev-marca` **antes** de registrar su service worker. Así la primera vez no se recarga mientras la persona escribe su nombre o su RUT (antes se le borraba lo escrito). La recarga de `sw.js` sigue funcionando para el caso del Bloc de notas antiguo, porque esa página no ejecuta `app.js` y no deja la marca.
+- **`prevencion/sw.js`** — solo guarda como app una respuesta buena y de este mismo sitio (ni errores 5xx ni la página de un portal wifi); si la red responde mal, muestra la app guardada.
+- `app.js` y `cola.js` se publican juntos (misma versión): `app.js` usa funciones de `cola.js` (`prevEnviarCola`, `prevHayInternet`, `prevCentralViva`).
 - No escribir archivos en la raíz salvo `selector.js` (y este `CLAUDE.md`).
 
 ## Reglas para las apps Hidrojet

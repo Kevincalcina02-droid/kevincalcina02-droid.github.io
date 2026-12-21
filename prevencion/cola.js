@@ -45,11 +45,45 @@ async function prevPost(a, p, t, ms) {
   } finally { clearTimeout(tm); }
 }
 
+/* ¿Hay internet? Pregunta por un archivo propio de la app (pesa menos de 1 KB y no pasa por la copia guardada). */
+async function prevHayInternet() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  var ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+  try {
+    var r = await fetch(new URL('manifest.webmanifest', self.location.href).href.split('?')[0] + '?ping=' + Date.now(), { method: 'HEAD', cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    return !!r && r.status > 0 && r.status < 500;
+  } catch (e) { return false; } finally { clearTimeout(tm); }
+}
+/* ¿Responde la página central? Una llamada mínima (unos 100 bytes), para no gastar datos subiendo un archivo
+ * completo cuando la central está cerrada o no hay conexión de verdad. */
+async function prevCentralViva() {
+  try { await prevPost('app_ping', {}, '', 20000); return true; }
+  catch (e) { return !e.red; }      /* si contestó, aunque sea con un error, está viva */
+}
+/* Errores pasajeros de la página central (muchos envíos a la vez, servicio ocupado): se reintenta solo, no se bloquea el papel. */
+function prevPasajero(msg) { return /bloqueo|lock|simult|too many|demasiadas solicitudes|service invoked|timed? ?out|tiempo de espera|internal|interno|no disponible|unavailable|try again|int[eé]ntalo de nuevo|exceeded maximum execution|tiempo m[aá]ximo/i.test(String(msg || '')); }
+/* Pausa entre intentos cuando no se pudo enviar: 30 s, 1 min, 2 min… hasta 15 min. Un toque de la persona la salta. */
+async function prevPausa(fallo) {
+  var p = (await dbGet('kv', 'envio:pausa').catch(function () { return null; })) || { n: 0, hasta: 0 };
+  if (fallo === undefined) return p;
+  if (!fallo) { if (p.n) await dbDel('kv', 'envio:pausa').catch(function () { }); return { n: 0, hasta: 0 }; }
+  p.n = Math.min((p.n || 0) + 1, 8); p.hasta = Date.now() + Math.min(900000, 30000 * Math.pow(2, p.n - 1));
+  await dbPut('kv', p, 'envio:pausa').catch(function () { }); return p;
+}
+
 /* Envía todo lo pendiente (de cualquier persona que haya usado este teléfono, cada uno con su propia llave).
  * Devuelve { enviados, pendientes, red } — red = se cortó por falta de conexión. */
-async function prevEnviarCola(aviso) {
+async function prevEnviarCola(aviso, forzar) {
   var correr = async function () {
-    var items = (await dbAll('cola')).sort(function (a, b) { return a.creado - b.creado; }), out = { enviados: 0, pendientes: 0, red: false };
+    var items = (await dbAll('cola')).sort(function (a, b) { return a.creado - b.creado; }), out = { enviados: 0, pendientes: 0, red: false, central: false };
+    var listos = items.filter(function (x) { return !x.bloqueado; });
+    if (!listos.length) { out.pendientes = items.length; return out; }
+    /* antes de subir archivos: respetar la pausa y comprobar con una llamada mínima que la central responde */
+    if (!forzar && Date.now() < (await prevPausa()).hasta) { out.pendientes = items.length; out.red = true; out.enPausa = true; return out; }
+    if (!(await prevCentralViva())) {
+      out.pendientes = items.length; out.red = true; out.central = await prevHayInternet();   /* hay internet pero la central no responde: está cerrada o caída */
+      await prevPausa(true); return out;
+    }
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       if (it.bloqueado) { out.pendientes++; continue; }       /* la página central lo rechazó: espera que la persona lo revise */
@@ -63,16 +97,18 @@ async function prevEnviarCola(aviso) {
         await dbPut('kv', mios, k);
       } catch (e) {
         if (e.red) { it.estado = 'espera'; it.error = ''; out.red = true; out.pendientes++; }
-        else { it.estado = 'error'; it.bloqueado = 1; it.error = e.message === 'SESION' ? 'Tu sesión ya no es válida. Entra de nuevo y vuelve a intentar.' : e.message; out.pendientes++; }
+        else if (prevPasajero(e.message) && (it.intentos || 0) < 12) { it.estado = 'espera'; it.error = ''; out.ocupada = true; out.pendientes++; }   /* la central está ocupada: se reintenta solo */
+        else { it.estado = 'error'; it.bloqueado = 1; it.sesion = e.message === 'SESION' ? 1 : 0; it.error = e.message === 'SESION' ? 'Tu sesión ya no es válida. Entra de nuevo y vuelve a intentar.' : e.message; out.pendientes++; }
         it.intentos = (it.intentos || 0) + 1; await dbPut('cola', it);
       }
       if (aviso) aviso();
     }
+    await prevPausa(out.red || out.ocupada ? true : false);
     return out;
   };
   /* que la página y el service worker no envíen lo mismo a la vez */
   if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) {
-    return navigator.locks.request('prev-envio', { ifAvailable: true }, function (lock) { return lock ? correr() : { enviados: 0, pendientes: -1, red: false }; });
+    return navigator.locks.request('prev-envio', { ifAvailable: true }, function (lock) { return lock ? correr() : { enviados: 0, pendientes: -1, red: false, ocupado: true }; });
   }
   return correr();
 }

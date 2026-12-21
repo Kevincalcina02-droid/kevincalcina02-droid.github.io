@@ -19,6 +19,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .hd .q{flex:1;min-width:0}.hd b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hd small{display:block;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .red{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;border-radius:14px;padding:3px 9px;background:var(--okbg);color:var(--ok);white-space:nowrap}.red.off{background:var(--warnbg);color:var(--warn)}
 .red i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.red.cen{background:var(--soft);color:var(--acc)}
 .menu{border:0;background:none;font-size:22px;padding:4px 6px;cursor:pointer;color:var(--fg)}
 main{max-width:760px;margin:0 auto;padding:12px 12px calc(env(safe-area-inset-bottom) + 86px)}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
@@ -76,6 +77,8 @@ input:focus,select:focus{outline:2px solid var(--acc);outline-offset:-1px}
 .vis .vh b{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vis .vc{flex:1;overflow:auto;padding:10px;-webkit-overflow-scrolling:touch}
 .vis .vc img,.vis .vc canvas{display:block;max-width:100%;height:auto;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px #0003}
+.vis .vc .vpag{display:flex;align-items:center;justify-content:center;width:100%;max-width:1000px;margin:0 auto 10px;background:#fff;box-shadow:0 1px 4px #0003;overflow:hidden}
+.vis .vc .vpag canvas{width:100%;height:auto;margin:0;box-shadow:none}
 .dxw{background:#fff;color:#000;transform-origin:0 0}
 .dxw .docx-wrapper{background:#dfe3e8!important;padding:10px!important}
 .modal{position:fixed;inset:0;z-index:60;background:#0008;display:flex;align-items:flex-end;justify-content:center}

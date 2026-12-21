@@ -4,8 +4,8 @@
  * - Las carpetas quedan guardadas en el teléfono y se abren sin señal.
  * - Los papeles diarios se guardan primero en el teléfono y se envían solos cuando hay conexión. */
 'use strict';
-const VER_APP = 'v5';
-const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false };
+const VER_APP = 'v6';
+const S = { ses: null, tab: 'carpeta', base: null, arm: null, dia: null, red: navigator.onLine, enviando: false, guardando: false };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -22,18 +22,33 @@ const esProcRob = p => /ROB/i.test(p.codigo || '') || /ROBOT|RADIO ?CONTROL|CONT
 const normTxt = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const limpioN = s => String(s || '').replace(/[\\/:*?"<>|#%&{}$!'@+`=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 
+const bytesDeB64 = b => { const t = atob(b), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
+const sinEspacio = e => !!e && (e.name === 'QuotaExceededError' || /quota|storage full|no space/i.test(e.message || ''));
+const enlaceOk = u => /^https?:\/\//i.test(String(u || ''));       /* solo enlaces de internet (nunca javascript: ni otros) */
+const CENTRAL_TXT = 'La página central no responde en este momento (puede estar cerrada). Lo que ya está guardado en el teléfono sigue funcionando.';
+
 function toast(m, err) { const t = $('#toast'); t.textContent = m; t.className = 'toast on' + (err ? ' err' : ''); clearTimeout(t._t); t._t = setTimeout(() => { t.className = 'toast'; }, err ? 5200 : 3200); }
 function main(h) { $('#main').innerHTML = h; window.scrollTo(0, 0); }
 function modal(h) { cerrarModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.innerHTML = '<div class="mc">' + h + '</div>'; m.onclick = e => { if (e.target === m) cerrarModal(); }; document.body.appendChild(m); return m; }
 function cerrarModal() { const m = $('#modal'); if (m) m.remove(); }
 
 /* ---------- conexión con la página central ---------- */
-function marcarRed(ok) { S.red = ok; const r = $('#hRed'); if (!r) return; r.className = 'red' + (ok ? '' : ' off'); r.querySelector('span').textContent = ok ? 'En línea' : 'Sin señal'; }
+/* true = en línea · false = sin señal · 'central' = hay internet pero la página central no responde (cerrada o caída) */
+function marcarRed(ok) {
+  S.red = ok; const r = $('#hRed'); if (!r) return;
+  r.className = 'red' + (ok === true ? '' : ok === 'central' ? ' cen' : ' off');
+  r.querySelector('span').textContent = ok === true ? 'En línea' : ok === 'central' ? 'Central no disponible' : 'Sin señal';
+}
 async function api(a, p, ms) {
   if (!navigator.onLine) { marcarRed(false); throw Object.assign(new Error('Sin señal. Intenta de nuevo cuando tengas conexión.'), { red: 1 }); }
   try { const r = await prevPost(a, p, S.ses && S.ses.t, ms); marcarRed(true); return r; }
   catch (e) {
-    if (e.red) { marcarRed(false); if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) e.message = 'No se pudo conectar con la página central. Revisa tu señal.'; }
+    if (e.red) {
+      /* ¿no hay internet, o hay internet y es la central la que no responde? */
+      const hay = typeof prevHayInternet === 'function' ? await prevHayInternet() : false; e.central = hay ? 1 : 0; marcarRed(hay ? 'central' : false);
+      if (hay) e.message = CENTRAL_TXT;
+      else if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) e.message = 'No se pudo conectar. Revisa tu señal.';
+    }
     if (e.message === 'SESION') { sesionTerminada(); e.message = 'Tu sesión terminó. Entra de nuevo.'; }
     throw e;
   }
@@ -61,7 +76,7 @@ async function vEntrar(msg) {
       <input type="search" id="lgQ" placeholder="Busca tu nombre" value="${esc(S.login.q)}" style="margin-top:10px" oninput="S.login.q=this.value;pintarPersonas()" autocomplete="off">
       <div class="lista" id="lgL"><div class="vacio"><span class="carg"></span> Cargando nombres…</div></div></div>`);
   try { const L = await api('app_personas', {}); S.personas = L; dbPut('kv', L, 'personas').catch(() => { }); }
-  catch (e) { S.personas = await dbGet('kv', 'personas').catch(() => null); if (!S.personas) { $('#lgL').innerHTML = `<div class="aviso">${esc(e.message)}<br>Para entrar la primera vez necesitas señal.</div><button class="btn sec" onclick="vEntrar()">Reintentar</button>`; return; } }
+  catch (e) { S.personas = await dbGet('kv', 'personas').catch(() => null); if (!S.personas) { $('#lgL').innerHTML = `<div class="aviso">${esc(e.message)}${e.central ? '' : '<br>Para entrar la primera vez necesitas señal.'}</div><button class="btn sec" onclick="vEntrar()">Reintentar</button>`; return; } }
   pintarPersonas();
 }
 const turnoTxt = t => /^[A-Z]$/i.test(t) ? 'Turno ' + t : /TRAN?S?VERSAL/i.test(t) ? 'Transversal' : t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
@@ -72,7 +87,7 @@ function pintarPersonas() {
   /* turnos de la lista (A, B…); los que no tienen turno quedan en «Todos» */
   const ts = [...new Set(S.personas.map(p => p.t).filter(Boolean))].sort((a, b) => a.length - b.length || a.localeCompare(b));
   if (S.login.t && !ts.includes(S.login.t)) S.login.t = '';
-  $('#lgT').innerHTML = [['', 'Todos']].concat(ts.map(t => [t, turnoTxt(t)])).map(x => `<button type="button" class="chip ${S.login.t === x[0] ? 'on' : ''}" onclick="elegirTurno('${esc(x[0])}')">${esc(x[1])}</button>`).join('');
+  $('#lgT').innerHTML = [['', 'Todos']].concat(ts.map(t => [t, turnoTxt(t)])).map(x => `<button type="button" class="chip ${S.login.t === x[0] ? 'on' : ''}" data-t="${esc(x[0])}" onclick="elegirTurno(this.dataset.t)">${esc(x[1])}</button>`).join('');
   const q = normTxt(S.login.q), L = S.personas.filter(p => p.g === S.login.g && (!S.login.t || p.t === S.login.t) && (!q || q.split(/\s+/).every(w => normTxt(p.n).includes(w))));
   el.innerHTML = L.slice(0, 60).map(p => `<button type="button" class="it" onclick="pedirRut(${S.personas.indexOf(p)})"><span class="ic">${GRUPOS[p.g][0]}</span><span class="tx"><b>${esc(p.n)}</b>${p.t ? `<small>${esc(turnoTxt(p.t))}</small>` : ''}</span><span class="muted">›</span></button>`).join('')
     + (L.length > 60 ? `<p class="muted sm centro">${L.length - 60} más: escribe parte de tu nombre.</p>` : '') + (!L.length ? `<p class="vacio">Nadie con ese nombre en este cargo${S.login.t ? ' y turno' : ''}.</p>` : '');
@@ -90,6 +105,7 @@ async function entrar(i) {
   const u = navigator.userAgent, equipo = /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'PC Windows' : /Mac/.test(u) ? 'Mac' : 'Otro';
   const r = await cargando('#lgB', () => api('app_entrar', { nombre: p.n, rut: rut, equipo: equipo })); if (!r) return;
   cerrarModal(); guardarSesion({ t: r.t, yo: r.yo, razon: r.razon });
+  try { for (const x of await dbIndex('cola', 'owner', r.yo.rut)) { x.t = r.t; if (x.sesion || /sesi[oó]n/i.test(x.error || '')) { x.bloqueado = 0; x.sesion = 0; x.error = ''; x.estado = 'espera'; } await dbPut('cola', x); } } catch (e) { }
   S.tab = 'carpeta'; S.base = null; S.arm = null; S.dia = null; inicio();
   toast('Bienvenido, ' + corto(r.yo.nombre));
 }
@@ -126,7 +142,7 @@ function inicio() {
   $('#hMenu').onclick = menu; marcarRed(navigator.onLine);
   document.querySelectorAll('#nav button').forEach(b => { b.onclick = () => ir(b.dataset.t); });
   ir(S.tab);
-  contarPendientes(); enviar(true);
+  contarPendientes(); enviar(true, true);
   if (navigator.onLine) api('app_yo', {}).then(r => { if (r && r.yo) { S.ses.yo = r.yo; S.ses.razon = r.razon; guardarSesion(S.ses); $('#hNom').textContent = r.yo.nombre; } }).catch(() => { });
 }
 function ir(t) {
@@ -144,8 +160,8 @@ async function vCarpeta() {
     <h3>Guardadas en este teléfono</h3><div id="cLista" class="lista"><div class="vacio"><span class="carg"></span></div></div>`);
   const cs = (await dbIndex('carpetas', 'owner', y.rut).catch(() => [])).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
   $('#cLista').innerHTML = cs.length ? cs.map(c => {
-    const n = c.items.filter(i => i.arch).length, err = c.items.filter(i => i.error).length;
-    return `<button type="button" class="it" onclick="vVerCarpeta('${c.id}')"><span class="ic">📂</span><span class="tx"><b>${esc(c.titulo)}</b><small>${esc(c.procsTxt)}</small><small>${fF(c.creado)} ${esc(String(c.creado).slice(11, 16))} · ${n} archivo(s) · ${tam(c.tam)}${err ? ' · <span style="color:var(--warn)">⚠ ' + err + ' sin bajar</span>' : ''}</small></span><span class="muted">›</span></button>`;
+    const n = c.items.filter(i => i.arch).length, err = c.items.filter(i => i.error).length, vj = c.items.filter(i => i.viejo).length;
+    return `<button type="button" class="it" onclick="vVerCarpeta('${c.id}')"><span class="ic">📂</span><span class="tx"><b>${esc(c.titulo)}</b><small>${esc(c.procsTxt)}</small><small>${fF(c.creado)} ${esc(String(c.creado).slice(11, 16))} · ${n} archivo(s) · ${tam(c.tam)}${err ? ' · <span style="color:var(--warn)">⚠ ' + err + ' sin bajar</span>' : ''}${vj ? ' · <span style="color:var(--warn)">⚠ ' + vj + ' sin actualizar</span>' : ''}</small></span><span class="muted">›</span></button>`;
   }).join('') : '<div class="vacio">Todavía no tienes carpetas guardadas en este teléfono.</div>';
 }
 
@@ -271,53 +287,75 @@ function itemsDe(man, fuera) {
   return out.map((x, n) => Object.assign({ n: n }, x));
 }
 async function descargar(carpetaVieja) {
-  const y = S.ses.yo, man = S.arm.man, cap = y.grupo === 'CAPATAZ';
-  const c = { id: carpetaVieja ? carpetaVieja.id : 'K' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), owner: y.rut, creado: new Date().toISOString().slice(0, 16).replace('T', ' '),
+  const y = S.ses.yo, man = S.arm.man, cap = y.grupo === 'CAPATAZ', d = new Date();
+  const c = { id: carpetaVieja ? carpetaVieja.id : 'K' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), owner: y.rut,
+    creado: hoy() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'),
     titulo: cap ? 'Cuadrilla · ' + man.gente.length + ' persona(s)' : 'Carpeta de ' + corto(y.nombre), procsTxt: man.procs.map(p => p.codigo || p.nombre).join(', '),
     gente: man.gente, procs: man.procs.map(p => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, revision: p.revision })), sel: { ruts: S.arm.ruts.slice(), procs: S.arm.procs.slice(), fuera: Object.assign({}, S.arm.fuera), quitados: Object.assign({}, S.arm.quitados || {}) },
     items: itemsDe(man, S.arm.fuera), tam: 0 };
-  c.creado = (() => { const d = new Date(); return hoy() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })();
-  await dbPut('carpetas', c);
-  (S.enlTry = S.enlTry || {})[c.id] = Date.now();   /* recién bajada: no hace falta revisar los enlaces ahora */
-  await bajarFaltantes(c, !!carpetaVieja);
-}
-async function bajarFaltantes(c, limpiar) {
-  const pend = c.items.filter(i => i.req && !i.arch);
-  modal(`<h3 style="margin-top:0">Bajando la carpeta</h3><p class="sm" id="dMsg">0 de ${pend.length} archivos…</p><div class="barra"><i id="dBar"></i></div><p class="muted sm">No cierres la app hasta que termine. Si se corta la señal, lo que falte se puede bajar después.</p>`);
-  let n = 0, red = false;
-  for (const it of pend) {
-    if (red) { it.error = 'Sin señal'; continue; }
-    try {
-      const f = await api('app_archivo', it.req, 180000);
-      const bytes = Uint8Array.from(atob(f.b64), ch => ch.charCodeAt(0)), mime = f.mime || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/octet-stream');
-      const id = c.id + '-' + it.n;
-      await dbPut('archivos', { id: id, carpeta: c.id, owner: c.owner, name: f.name, mime: mime, blob: new Blob([bytes], { type: mime }) });
-      it.arch = id; it.name = f.name; it.tam = bytes.length; it.error = '';
-    } catch (e) { it.error = e.message || String(e); if (e.red) red = true; }
-    n++; c.tam = c.items.reduce((a, i) => a + (i.arch ? i.tam || 0 : 0), 0);
-    await dbPut('carpetas', c);
-    if ($('#dMsg')) { $('#dMsg').textContent = n + ' de ' + pend.length + ' archivos…'; $('#dBar').style.width = Math.round(n * 100 / pend.length) + '%'; }
+  /* al actualizar: cada archivo que ya estaba en el teléfono se sigue viendo (versión anterior) hasta que llegue el nuevo.
+     Así, si se corta la señal a la mitad, no se pierde lo que ya se podía ver sin conexión. */
+  if (carpetaVieja) {
+    /* se empareja primero el mismo archivo exacto; si en la central hay una versión nueva, el que ocupa el mismo lugar
+       (mismo procedimiento y carpeta, misma persona, mismo certificado) */
+    const lugar = i => [i.sec, i.dir || '', i.rut || '', i.dir === 1 ? (i.sub || '') : i.sec === 'cert' ? (i.txt || '') : ''].join('|');
+    const viejos = carpetaVieja.items.filter(i => i.arch), tomados = new Set(), poner = (i, v) => { tomados.add(v); i.arch = v.arch; i.name = v.name; i.tam = v.tam; i.viejo = 1; };
+    c.items.forEach(i => { if (!i.req) return; const k = JSON.stringify(i.req), v = viejos.find(x => !tomados.has(x) && x.req && JSON.stringify(x.req) === k); if (v) poner(i, v); });
+    c.items.forEach(i => { if (!i.req || i.arch) return; const k = lugar(i), v = viejos.find(x => !tomados.has(x) && lugar(x) === k); if (v) poner(i, v); });
+    c.tam = c.items.reduce((a, i) => a + (i.arch ? i.tam || 0 : 0), 0);
   }
-  if (limpiar) { const usados = new Set(c.items.map(i => i.arch).filter(Boolean)); for (const a of await dbIndex('archivos', 'carpeta', c.id)) if (!usados.has(a.id)) await dbDel('archivos', a.id); }
+  try { await dbPut('carpetas', c); } catch (e) { return toast(sinEspacio(e) ? 'No queda espacio en el teléfono para guardar la carpeta.' : 'No se pudo guardar en el teléfono: ' + (e.message || e), true); }
+  (S.enlTry = S.enlTry || {})[c.id] = Date.now();   /* recién bajada: no hace falta revisar los enlaces ahora */
+  await bajarFaltantes(c);
+}
+/* Baja lo que falta de una carpeta (o lo que quedó con la versión anterior), de a 3 archivos a la vez. */
+async function bajarFaltantes(c) {
+  const pend = c.items.filter(i => i.req && (!i.arch || i.viejo)), tanda = Date.now().toString(36), fila = pend.slice();
+  modal(`<h3 style="margin-top:0">Bajando la carpeta</h3><p class="sm" id="dMsg">0 de ${pend.length} archivos…</p><div class="barra"><i id="dBar"></i></div><p class="muted sm">No cierres la app hasta que termine. Si se corta la señal, lo que falte se puede bajar después.</p>`);
+  let n = 0, corte = '';
+  const avance = () => { if ($('#dMsg')) { $('#dMsg').textContent = n + ' de ' + pend.length + ' archivos…'; $('#dBar').style.width = Math.round(n * 100 / Math.max(1, pend.length)) + '%'; } };
+  const uno = async () => {
+    while (fila.length) {
+      const it = fila.shift();
+      if (corte) { if (!it.viejo) it.error = corte; n++; continue; }
+      try {
+        const f = await api('app_archivo', it.req, 180000);
+        const bytes = bytesDeB64(f.b64), mime = f.mime || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/octet-stream');
+        const id = c.id + '-' + tanda + '-' + it.n;
+        await dbPut('archivos', { id: id, carpeta: c.id, owner: c.owner, name: f.name, mime: mime, blob: new Blob([bytes], { type: mime }) });
+        it.arch = id; it.name = f.name; it.tam = bytes.length; it.error = ''; delete it.viejo;
+      } catch (e) {
+        const msg = sinEspacio(e) ? 'No queda espacio en el teléfono' : e.central ? 'La página central no responde' : e.red ? 'Sin señal' : (e.message || String(e));
+        if (e.red || sinEspacio(e)) corte = msg;
+        if (!it.viejo) it.error = msg;          /* si tenía versión anterior, se sigue viendo esa */
+      }
+      n++; c.tam = c.items.reduce((a, i) => a + (i.arch ? i.tam || 0 : 0), 0);
+      await dbPut('carpetas', c).catch(() => { }); avance();
+    }
+  };
+  await Promise.all([uno(), uno(), uno()]);
+  await dbPut('carpetas', c).catch(() => { });
+  /* se borran del teléfono los archivos que ya no usa esta carpeta (versiones reemplazadas) */
+  try { const usados = new Set(c.items.map(i => i.arch).filter(Boolean)); for (const a of await dbIndex('archivos', 'carpeta', c.id)) if (!usados.has(a.id)) await dbDel('archivos', a.id); } catch (e) { }
   cerrarModal();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
-  const err = c.items.filter(i => i.error).length;
-  toast(err ? 'Carpeta guardada, pero ' + err + ' archivo(s) no se bajaron.' : 'Carpeta guardada en el teléfono ✓', !!err);
+  const err = c.items.filter(i => i.error).length, vj = c.items.filter(i => i.viejo).length;
+  toast(err ? 'Carpeta guardada, pero ' + err + ' archivo(s) no se bajaron' + (corte ? ' (' + corte.toLowerCase() + ').' : '.') : vj ? vj + ' archivo(s) no se pudieron actualizar: se conserva la versión anterior.' : 'Carpeta guardada en el teléfono ✓', !!(err || vj));
   S.arm = null; vVerCarpeta(c.id);
 }
 
 /* ----- ver una carpeta guardada ----- */
 async function vVerCarpeta(id) {
   const c = await dbGet('carpetas', id); if (!c || c.owner !== S.ses.yo.rut) return vCarpeta();
-  const nom = r => (c.gente.find(g => g.rut === r) || {}).nombre || r, err = c.items.filter(i => i.error), enl = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && i.link);
+  const nom = r => (c.gente.find(g => g.rut === r) || {}).nombre || r, err = c.items.filter(i => i.error), vj = c.items.filter(i => i.viejo), enl = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && enlaceOk(i.link));
   const fila = i => i.aviso && !i.txt ? `<div class="arch no"><span>⚠</span><span class="tx">${esc(i.aviso)}</span></div>`
-    : `<div class="arch ${i.arch || i.link ? '' : 'no'}"><span>${i.arch ? (/pdf/i.test(i.name) ? '📕' : /\.(jpe?g|png)$/i.test(i.name || '') ? '🖼' : '📄') : i.link ? '🔗' : '⚠'}</span><span class="tx">${esc(i.txt)}${i.est ? ' <span class="tag ' + i.est + '">' + esc(String(i.sub || '').split(' · ')[0]) + '</span>' : ''}<small>${esc(i.est ? String(i.sub || '').split(' · ').slice(1).join(' · ') : i.sub || '')}${i.arch ? ' · ' + tam(i.tam) : i.error ? ' · no se bajó: ' + esc(i.error) : ''}</small></span>
-      ${i.arch ? `<button class="btn sec chico" onclick="verItem('${c.id}',${i.n})">Ver</button><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : i.link ? `<a class="btn sec chico" href="${esc(i.link)}" target="_blank" rel="noopener">Abrir</a><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : ''}</div>`;
+    : `<div class="arch ${i.arch || enlaceOk(i.link) ? '' : 'no'}"><span>${i.arch ? (/pdf/i.test(i.name) ? '📕' : /\.(jpe?g|png)$/i.test(i.name || '') ? '🖼' : '📄') : enlaceOk(i.link) ? '🔗' : '⚠'}</span><span class="tx">${esc(i.txt)}${i.est ? ' <span class="tag ' + i.est + '">' + esc(String(i.sub || '').split(' · ')[0]) + '</span>' : ''}<small>${esc(i.est ? String(i.sub || '').split(' · ').slice(1).join(' · ') : i.sub || '')}${i.arch ? ' · ' + tam(i.tam) : i.error ? ' · no se bajó: ' + esc(i.error) : ''}${i.viejo ? ' · <span style="color:var(--warn)">versión anterior (falta actualizar)</span>' : ''}</small></span>
+      ${i.arch ? `<button class="btn sec chico" onclick="verItem('${c.id}',${i.n})">Ver</button><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : enlaceOk(i.link) ? `<a class="btn sec chico" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Abrir</a><button class="btn sec chico" aria-label="Quitar" onclick="quitarItem('${c.id}',${i.n})">🗑</button>` : ''}</div>`;
   const D = ['', '1. Procedimiento', '2. Pruebas', '3. Difusión'];
   main(`<div class="fila"><button class="btn sec chico" onclick="vCarpeta()">← Carpetas</button><span class="sp"></span><button class="btn sec chico" onclick="compartirZip('${c.id}')">📤 Compartir</button></div>
     <h2 style="margin-bottom:2px" data-carpeta="${c.id}">📂 ${esc(c.titulo)}</h2><p class="muted sm" style="margin:0 0 10px">Bajada el ${fF(c.creado)} a las ${esc(String(c.creado).slice(11, 16))} · ${c.items.filter(i => i.arch).length} archivo(s) · ${tam(c.tam)}</p>
     <div class="box sm" style="padding:10px 12px">👥 ${c.gente.map(g => esc(g.nombre)).join(' · ')}</div>
-    ${err.length ? `<div class="aviso">⚠ ${err.length} archivo(s) no se bajaron. <button class="btn sec chico" onclick="reintentarCarpeta('${c.id}')">Bajar lo que falta</button></div>` : ''}
+    ${err.length || vj.length ? `<div class="aviso">⚠ ${err.length ? err.length + ' archivo(s) no se bajaron. ' : ''}${vj.length ? vj.length + ' archivo(s) no se pudieron actualizar: se ve la versión anterior. ' : ''}<button class="btn sec chico" onclick="reintentarCarpeta('${c.id}')">Bajar lo que falta</button></div>` : ''}
     ${enl.length ? `<div class="aviso">🔗 ${enl.length} certificado(s) están guardados solo como enlace. <button class="btn sec chico" onclick="enlacesAArchivos('${c.id}')">Guardarlos en el teléfono</button></div>` : ''}
     ${c.procs.map(p => `<div class="pro"><div class="pt">📁 ${esc(p.codigo)} · ${esc(p.nombre)}${p.revision ? ' (Rev. ' + esc(p.revision) + ')' : ''}</div>
       ${[1, 2, 3].map(d => { const its = c.items.filter(i => i.sec === p.id && i.dir === d); return `<div class="dir"><b>📁 ${D[d]}</b>${its.map(fila).join('') || '<div class="arch no"><span class="tx muted">Vacío</span></div>'}</div>`; }).join('')}</div>`).join('')}
@@ -332,7 +370,7 @@ async function vVerCarpeta(id) {
 async function enlacesAArchivos(cid, auto) {
   if (!navigator.onLine) { if (!auto) toast('Necesitas señal para bajar los certificados.', true); return; }
   const c = await dbGet('carpetas', cid); if (!c || c.owner !== S.ses.yo.rut) return;
-  const pend = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && i.link); if (!pend.length) return;
+  const pend = c.items.filter(i => i.sec === 'cert' && !i.arch && !i.req && enlaceOk(i.link)); if (!pend.length) return;
   let man;
   try { man = await api('app_carpeta', { ruts: c.sel.ruts, procs: [] }, 120000); }
   catch (e) { if (!auto) toast(e.message || String(e), true); return; }
@@ -362,11 +400,12 @@ async function quitarItem(cid, n) {
 }
 async function reintentarCarpeta(cid) {
   if (!navigator.onLine) return toast('Necesitas señal para bajar lo que falta.', true);
-  const c = await dbGet('carpetas', cid); c.items.forEach(i => { if (i.error) i.error = ''; }); await bajarFaltantes(c);
+  const c = await dbGet('carpetas', cid); if (!c || c.owner !== S.ses.yo.rut) return;
+  c.items.forEach(i => { if (i.error) i.error = ''; }); await bajarFaltantes(c);
 }
 async function actualizarCarpeta(cid) {
   if (!navigator.onLine) return toast('Necesitas señal para actualizar.', true);
-  const c = await dbGet('carpetas', cid);
+  const c = await dbGet('carpetas', cid); if (!c || c.owner !== S.ses.yo.rut) return;
   if (!confirm('¿Volver a bajar esta carpeta? Se reemplazan los archivos por la versión actual de la página central.')) return;
   const man = await cargando(null, () => api('app_carpeta', { ruts: c.sel.ruts, procs: c.sel.procs }, 120000)); if (!man) return;
   /* los certificados que se habían descartado o quitado siguen fuera; los nuevos entran */
@@ -378,7 +417,7 @@ async function actualizarCarpeta(cid) {
 async function borrarArchivos(cid) { for (const a of await dbIndex('archivos', 'carpeta', cid)) await dbDel('archivos', a.id); }
 async function borrarCarpetaDB(c) { await borrarArchivos(c.id); await dbDel('carpetas', c.id); }
 async function pedirBorrarCarpeta(cid) {
-  const c = await dbGet('carpetas', cid);
+  const c = await dbGet('carpetas', cid); if (!c) return vCarpeta();
   modal(`<h3 style="margin-top:0">¿Eliminar la carpeta?</h3><p class="sm">Se borran del teléfono los ${c.items.filter(i => i.arch).length} archivos de «${esc(c.titulo)}» (${tam(c.tam)}). En la página central no se borra nada.</p>
     <div class="fila" style="margin-top:14px"><button class="btn sec" onclick="cerrarModal()">Cancelar</button><span class="sp"></span><button class="btn peligro" onclick="borrarCarpeta('${cid}')">Eliminar</button></div>`);
 }
@@ -397,12 +436,14 @@ async function compartirZip(cid) {
   await cargarJs('vendor/jszip.min.js');
   modal('<h3 style="margin-top:0">Preparando el .zip…</h3><div class="barra"><i id="zBar"></i></div>');
   const zip = new JSZip(), raiz = limpioN('Carpeta ' + c.titulo + ' ' + fF(c.creado)), R = zip.folder(raiz), nom = r => (c.gente.find(g => g.rut === r) || {}).nombre || r;
-  const D = ['', '1 Procedimiento', '2 Pruebas', '3 Difusion'], its = c.items.filter(i => i.arch || i.link); let k = 0;
+  const D = ['', '1 Procedimiento', '2 Pruebas', '3 Difusion'], its = c.items.filter(i => i.arch || enlaceOk(i.link)); let k = 0;
+  /* dos archivos con el mismo nombre en la misma carpeta: el segundo queda como «nombre (2)» en vez de pisar al primero */
+  const vistos = {}, unico = (dir, n, ext) => { let r = dir + '/' + n + ext, q = 1; while (vistos[r.toLowerCase()]) r = dir + '/' + n + ' (' + (++q) + ')' + ext; vistos[r.toLowerCase()] = 1; return r; };
   for (const i of its) {
     const pi = c.procs.findIndex(p => p.id === i.sec), p = c.procs[pi];
     const dir = p ? limpioN(String(pi + 1).padStart(2, '0') + ' ' + p.codigo + ' ' + p.nombre) + '/' + D[i.dir] : String(c.procs.length + 1).padStart(2, '0') + ' Certificados/' + limpioN(nom(i.rut));
-    if (i.arch) { const a = await dbGet('archivos', i.arch); if (a) { let n = limpioN(i.dir === 2 ? i.txt + ' ' + (i.sub || '').split(' · ').pop() : i.sec === 'cert' ? i.txt : a.name.replace(/\.[a-z0-9]{2,5}$/i, '')); R.file(dir + '/' + n + ((a.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0]), a.blob); } }
-    else R.file(dir + '/' + limpioN(i.txt) + '.url', '[InternetShortcut]\r\nURL=' + i.link + '\r\n');
+    if (i.arch) { const a = await dbGet('archivos', i.arch); if (a) { let n = limpioN(i.dir === 2 ? i.txt + ' ' + (i.sub || '').split(' · ').pop() : i.sec === 'cert' ? i.txt : a.name.replace(/\.[a-z0-9]{2,5}$/i, '')); R.file(unico(dir, n, (a.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0]), a.blob); } }
+    else R.file(unico(dir, limpioN(i.txt), '.url'), '[InternetShortcut]\r\nURL=' + i.link + '\r\n');
     k++; if ($('#zBar')) $('#zBar').style.width = Math.round(k * 80 / its.length) + '%';
   }
   const avisos = c.items.filter(i => i.aviso && !i.txt).map(i => '- ' + (c.procs.find(p => p.id === i.sec) || { codigo: 'Certificados' }).codigo + ': ' + i.aviso);
@@ -412,8 +453,49 @@ async function compartirZip(cid) {
 }
 
 /* ----- visor dentro de la app ----- */
-let visorUrl = null;
-function cerrarVisor(desdeAtras) { const v = $('#visor'); if (!v) return; v.remove(); if (visorUrl) { URL.revokeObjectURL(visorUrl); visorUrl = null; } if (!desdeAtras && history.state && history.state.visor) history.back(); }
+let visorUrl = null, visorDoc = null, visorObs = null;
+function cerrarVisor(desdeAtras) {
+  const v = $('#visor'); if (!v) return;
+  if (visorObs) { visorObs.disconnect(); visorObs = null; }
+  v.querySelectorAll('canvas').forEach(c => { c.width = 0; c.height = 0; });        /* libera la memoria de las páginas dibujadas */
+  if (visorDoc) { try { visorDoc.destroy(); } catch (e) { } visorDoc = null; }
+  v.remove(); if (visorUrl) { URL.revokeObjectURL(visorUrl); visorUrl = null; }
+  if (!desdeAtras && history.state && history.state.visor) history.back();
+}
+/* PDF: se dibujan solo las páginas que se están viendo (y las vecinas); las lejanas se sueltan. Un procedimiento de
+ * 60 páginas ya no ocupa cientos de MB de memoria ni cierra la app en teléfonos con poca memoria. */
+async function visorPdf(C, blob) {
+  await cargarJs('vendor/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  if (!C.isConnected) { try { doc.destroy(); } catch (e) { } return; }
+  visorDoc = doc; C.innerHTML = '';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), anchoCss = Math.max(200, Math.min(C.clientWidth - 20, 1000));
+  const v1 = (await doc.getPage(1)).getViewport({ scale: 1 }), altoCss = anchoCss * v1.height / v1.width;
+  const MAXV = Math.max(5, Math.ceil((C.clientHeight + 1600) / altoCss) + 2), vivos = [];
+  const hueco = d => { d.innerHTML = '<span class="muted sm">Página ' + d.dataset.p + '</span>'; d._ok = 0; };
+  const dibujar = async d => {
+    if (d._ok || d._busy) return; d._busy = 1;
+    try {
+      const pg = await doc.getPage(Number(d.dataset.p)), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: anchoCss * dpr / vp0.width });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      if (!d.isConnected || visorDoc !== doc) { cv.width = 0; return; }
+      d.style.aspectRatio = cv.width + ' / ' + cv.height; d.innerHTML = ''; d.appendChild(cv); d._ok = 1; vivos.push(d);
+      /* se sueltan las páginas más lejanas de lo que se está viendo ahora */
+      const rc = C.getBoundingClientRect(), medio = rc.top + rc.height / 2, lejos = x => { const r = x.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - medio); };
+      while (vivos.length > MAXV) {
+        let k = 0, dk = -1; vivos.forEach((x, i) => { const q = lejos(x); if (q > dk) { dk = q; k = i; } });
+        const x = vivos.splice(k, 1)[0], c0 = x.querySelector('canvas'); if (c0) { c0.width = 0; c0.height = 0; } hueco(x);
+      }
+    } catch (e) { } finally { d._busy = 0; }
+  };
+  const marcos = [];
+  for (let i = 1; i <= doc.numPages; i++) { const d = document.createElement('div'); d.className = 'vpag'; d.dataset.p = i; d.style.aspectRatio = v1.width + ' / ' + v1.height; hueco(d); C.appendChild(d); marcos.push(d); }
+  if ('IntersectionObserver' in window) {
+    visorObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) dibujar(e.target); }), { root: C, rootMargin: '800px 0px' });
+    marcos.forEach(d => visorObs.observe(d));
+  } else for (const d of marcos.slice(0, MAXV)) await dibujar(d);
+}
 window.addEventListener('popstate', () => { if ($('#visor')) cerrarVisor(true); });
 async function visor(blob, nombre, titulo) {
   cerrarVisor(true);
@@ -424,14 +506,7 @@ async function visor(blob, nombre, titulo) {
   const C = $('#vC'), mime = blob.type || '';
   try {
     if (/pdf/i.test(mime) || /\.pdf$/i.test(nombre)) {
-      await cargarJs('vendor/pdf.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; C.innerHTML = '';
-      const ancho = Math.min(C.clientWidth - 20, 1000) * (window.devicePixelRatio || 1);
-      for (let i = 1; i <= doc.numPages && $('#visor'); i++) {
-        const pg = await doc.getPage(i), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: ancho / vp0.width });
-        const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = '100%';
-        C.appendChild(cv); await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-      }
+      await visorPdf(C, blob);
     } else if (/^image\x2f/.test(mime) || /\.(jpe?g|png|webp)$/i.test(nombre)) {
       visorUrl = URL.createObjectURL(blob); C.innerHTML = `<img src="${visorUrl}" alt="">`;
     } else if (/word|officedocument/i.test(mime) || /\.docx$/i.test(nombre)) {
@@ -473,7 +548,7 @@ async function vDiarios() {
       <div class="dos"><div><label class="l">Fecha</label><input type="date" id="dFe" value="${esc(D.fecha)}" max="${hoy()}" onchange="S.dia.fecha=this.value"></div><div><label class="l">Detalle (opcional)</label><input id="dDe" maxlength="80" value="${esc(D.detalle)}" placeholder="Ej: camión aljibe" oninput="S.dia.detalle=this.value"></div></div>
       <div class="dos" style="margin-top:10px"><label class="btn sec" style="text-align:center">📷 Tomar foto<input type="file" accept="image/*" capture="environment" hidden onchange="agregarArch(this.files);this.value=''"></label><label class="btn sec" style="text-align:center">🖼 Fotos o PDF<input type="file" accept="application/pdf,image/*" multiple hidden onchange="agregarArch(this.files);this.value=''"></label></div>
       <div id="dSel"></div>
-      <button class="btn grande" style="margin-top:10px" onclick="guardarPapeles()">Guardar y enviar</button>
+      <button class="btn grande" id="dGuardar" style="margin-top:10px" onclick="guardarPapeles()">Guardar y enviar</button>
       <p class="muted sm" style="margin:8px 0 0">Si no hay señal, queda guardado en el teléfono y se envía solo cuando vuelva la conexión.</p></div>
     <div id="dCola"></div>
     <h3>Enviados (últimos 45 días)</h3><div id="dMios"><div class="vacio"><span class="carg"></span></div></div>`);
@@ -501,6 +576,7 @@ async function lienzo(f, max) {
   const k = Math.min(1, max / Math.max(img.width, img.height)), cv = document.createElement('canvas');
   cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+  if (img.close) img.close(); else if (img.src && /^blob:/.test(img.src)) URL.revokeObjectURL(img.src);
   return cv;
 }
 const aBlob = (cv, q) => new Promise(res => cv.toBlob(res, 'image/jpeg', q));
@@ -517,27 +593,38 @@ async function pdfDeFotos(fotos) {
 }
 const nuevoUid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
 async function guardarPapeles() {
+  if (S.guardando) return;                 /* un segundo toque mientras se preparan las fotos no debe crear otro documento */
   const D = S.dia, y = S.ses.yo;
   D.fecha = $('#dFe').value || hoy(); D.detalle = $('#dDe').value.trim();
   if (!D.tipo) return toast('Elige el tipo: ART, RIT, Check list u Otros.', true);
   if (!D.files.length) return toast('Toma una foto o elige un archivo.', true);
   if (D.fecha > hoy()) return toast('La fecha no puede ser futura.', true);
-  const fotos = D.files.filter(x => esFoto(x.f)).map(x => x.f), pdfs = D.files.filter(x => !esFoto(x.f)).map(x => x.f), docs = [];
+  S.guardando = true;
+  const btn = $('#dGuardar'), txt = btn ? btn.innerHTML : ''; if (btn) { btn.disabled = true; btn.innerHTML = '<span class="carg"></span> Preparando…'; }
+  const fotos = D.files.filter(x => esFoto(x.f)).map(x => x.f), pdfs = D.files.filter(x => !esFoto(x.f)).map(x => x.f), docs = [], puestos = [];
   try {
     for (const f of pdfs) docs.push({ name: f.name, mime: 'application/pdf', blob: f });
     if (fotos.length > 1 && D.unir) docs.push({ name: 'fotos.pdf', mime: 'application/pdf', blob: await pdfDeFotos(fotos) });
     else for (const f of fotos) docs.push({ name: f.name.replace(/\.\w+$/, '') + '.jpg', mime: 'image/jpeg', blob: await aBlob(await lienzo(f, 2000), 0.85) });
-  } catch (e) { return toast(e.message || String(e), true); }
-  const t0 = Date.now();
-  for (let i = 0; i < docs.length; i++) {
-    const d = docs[i];
-    await dbPut('cola', { uid: nuevoUid(), owner: y.rut, t: S.ses.t, tipo: D.tipo, fecha: D.fecha, detalle: D.detalle, name: d.name, mime: d.mime, blob: new Blob([d.blob], { type: d.mime }), creado: t0 + i, estado: 'espera' });
+    const t0 = Date.now();
+    for (let i = 0; i < docs.length; i++) {
+      const d = docs[i], uid = nuevoUid();
+      if (!d.blob) throw new Error('No se pudo preparar ' + d.name + '.');
+      await dbPut('cola', { uid: uid, owner: y.rut, t: S.ses.t, tipo: D.tipo, fecha: D.fecha, detalle: D.detalle, name: d.name, mime: d.mime, blob: new Blob([d.blob], { type: d.mime }), creado: t0 + i, estado: 'espera' });
+      puestos.push(uid);
+    }
+  } catch (e) {
+    /* o quedan todos los documentos de este guardado, o ninguno (así no hay envíos a medias ni repetidos al reintentar) */
+    for (const u of puestos) await dbDel('cola', u).catch(() => { });
+    S.guardando = false; if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = txt; }
+    return toast(sinEspacio(e) ? 'No queda espacio en el teléfono para guardar. Borra carpetas que ya no uses y vuelve a intentar.' : (e.message || String(e)), true);
   }
+  S.guardando = false;
   D.files.forEach(x => { if (x.url) URL.revokeObjectURL(x.url); });
   S.dia = { tipo: D.tipo, fecha: D.fecha, detalle: '', files: [], unir: true };
-  vDiarios();
+  if (S.tab === 'diarios') vDiarios(); else contarPendientes();
   toast(docs.length + ' documento(s) guardado(s)' + (navigator.onLine ? '. Enviando…' : '. Se enviarán cuando vuelva la señal.'));
-  registrarSync(); enviar();
+  registrarSync(); enviar(false, true);
 }
 function registrarSync() { if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(r => r.sync && r.sync.register('prev-envio')).catch(() => { }); }
 async function contarPendientes() {
@@ -550,21 +637,25 @@ async function pintarCola() {
   const el = $('#dCola'); if (!el || !S.ses) return;
   const L = (await dbIndex('cola', 'owner', S.ses.yo.rut).catch(() => [])).sort((a, b) => a.creado - b.creado), est = $('#dEstado');
   const err = L.filter(x => x.bloqueado).length;
+  const cen = S.red === 'central', sinRed = !navigator.onLine || S.red === false;
   if (est) est.innerHTML = !L.length ? '<div class="okmsg">✓ Todo enviado a la página central.</div>'
-    : `<div class="aviso">${L.length} documento(s) por enviar${err ? ' (' + err + ' con problema)' : ''}. ${navigator.onLine ? 'Enviando…' : 'Se enviarán solos cuando vuelva la señal.'}</div>`;
+    : `<div class="aviso">${L.length} documento(s) por enviar${err ? ' (' + err + ' con problema)' : ''}. ${S.enviando ? 'Enviando…' : cen ? 'La página central no responde (puede estar cerrada): quedan guardados en el teléfono y se envían solos cuando vuelva.' : sinRed ? 'Se enviarán solos cuando vuelva la señal.' : err === L.length ? 'Revisa los que tienen problema.' : 'Se envían solos en un momento.'}${!S.enviando && err < L.length && navigator.onLine ? ' <button class="btn sec chico" onclick="enviar(false,true)">Enviar ahora</button>' : ''}</div>`;
   el.innerHTML = L.length ? `<h3>Por enviar</h3><div class="lista">${L.map(x => `<div class="it cola ${x.bloqueado ? 'err' : ''}" style="cursor:default"><span class="ic">${/pdf/.test(x.mime) ? '📕' : '🖼'}</span><span class="tx"><b><i class="tag ${x.tipo}">${tipoTxt(x.tipo)}</i> ${fF(x.fecha)} ${esc(x.detalle)}</b>
-      <small>${tam(x.blob.size)} · ${x.bloqueado ? '⚠ ' + esc(x.error) : x.estado === 'enviando' && S.enviando ? '⬆ Enviando…' : '⏳ Esperando señal'}</small></span>
+      <small>${tam(x.blob.size)} · ${x.bloqueado ? '⚠ ' + esc(x.error) : x.estado === 'enviando' && S.enviando ? '⬆ Enviando…' : cen ? '⏳ Esperando a la página central' : sinRed ? '⏳ Esperando señal' : '⏳ En fila para enviar'}</small></span>
       ${x.bloqueado ? `<button class="btn sec chico" onclick="reintentar('${x.uid}')">Reintentar</button>` : ''}<button class="x" aria-label="Quitar" onclick="quitarCola('${x.uid}')">✕</button></div>`).join('')}</div>` : '';
   contarPendientes();
 }
-async function reintentar(uid) { const x = await dbGet('cola', uid); if (!x) return; x.bloqueado = 0; x.error = ''; x.estado = 'espera'; if (S.ses && x.owner === S.ses.yo.rut) x.t = S.ses.t; await dbPut('cola', x); pintarCola(); enviar(); }
+async function reintentar(uid) { const x = await dbGet('cola', uid); if (!x) return; x.bloqueado = 0; x.error = ''; x.estado = 'espera'; if (S.ses && x.owner === S.ses.yo.rut) x.t = S.ses.t; x.sesion = 0; x.intentos = 0; await dbPut('cola', x); pintarCola(); enviar(false, true); }
 async function quitarCola(uid) { if (!confirm('¿Quitar este documento sin enviarlo?')) return; await dbDel('cola', uid); pintarCola(); }
-async function enviar(silencio) {
-  if (S.enviando || !navigator.onLine) { if (S.tab === 'diarios') pintarCola(); return; }
+/* silencio: sin aviso si no se está mirando la pestaña · forzar: lo pidió la persona (se salta la pausa entre intentos) */
+async function enviar(silencio, forzar) {
+  if (S.enviando || !navigator.onLine) { if (!navigator.onLine) marcarRed(false); if (S.tab === 'diarios') pintarCola(); return; }
   S.enviando = true;
   try {
-    const r = await prevEnviarCola(() => { if (S.tab === 'diarios') pintarCola(); });
-    if (r.red) marcarRed(false); else if (r.enviados) marcarRed(true);
+    const r = await prevEnviarCola(() => { if (S.tab === 'diarios') pintarCola(); }, forzar);
+    if (r.enPausa || r.ocupado) { /* sin novedad: no se tocó la red */ }
+    else if (r.red) { marcarRed(r.central ? 'central' : false); if (forzar && !silencio) toast(r.central ? CENTRAL_TXT + ' Tus papeles se envían solos cuando vuelva.' : 'Sin conexión: tus papeles quedan guardados y se envían solos cuando vuelva la señal.', true); }
+    else if (r.enviados) marcarRed(true);
     if (r.enviados) { if (!silencio || S.tab === 'diarios') toast(r.enviados + ' documento(s) enviado(s) a la página central ✓'); if (S.tab === 'diarios') { pintarMios(); refrescarMios(); } }
   } catch (e) { } finally { S.enviando = false; if (S.tab === 'diarios') pintarCola(); else contarPendientes(); }
 }
@@ -614,12 +705,16 @@ async function instalar() { const p = DIP; DIP = null; if (!p) return; p.prompt(
 function noInstalar() { try { localStorage.setItem('prev.inst-no', '1'); } catch (e) { } pintarInstalar(); }
 
 /* =================== arranque =================== */
-window.addEventListener('online', () => { marcarRed(true); const t = $('#cRedTxt'); if (t) t.hidden = true; enviar(); if (S.tab === 'diarios') refrescarMios(); });
+window.addEventListener('online', () => { marcarRed(true); const t = $('#cRedTxt'); if (t) t.hidden = true; if (S.ses) { enviar(true, true); if (S.tab === 'diarios') refrescarMios(); } });
 window.addEventListener('offline', () => { marcarRed(false); const t = $('#cRedTxt'); if (t) t.hidden = false; if (S.tab === 'diarios') pintarCola(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.ses) enviar(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.ses) enviar(true, true); });
 setInterval(() => { if (S.ses && navigator.onLine) contarPendientes().then(n => { if (n) enviar(true); }); }, 45000);
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => { });
+  /* Esta página ya es Prevención: se deja la marca 'prev-marca' ANTES de registrar el service worker, para que la primera
+     vez no recargue la página mientras la persona escribe. (La recarga de sw.js sigue sirviendo para el caso en que el
+     Bloc de notas antiguo abrió esta dirección por error: esa página no deja la marca.) */
+  const registrar = () => navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (window.caches && caches.open) caches.open('prev-marca').then(registrar, registrar); else registrar();
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'cola' && S.ses) { if (S.tab === 'diarios') { pintarCola(); pintarMios(); refrescarMios(); } else contarPendientes(); } });
 }
 S.ses = leerSesion();
