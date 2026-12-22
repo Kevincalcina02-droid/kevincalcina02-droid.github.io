@@ -6,4 +6,4 @@ App instalable (Android, iPhone y PC) con el **Bloc de notas** de los capataces.
 - Cada capataz elige su turno (A o B) y su nombre una vez, y ve **sus** notas hechas en cualquier celular o PC.
 - Instalar: abrir el enlace en Chrome → menú ⋮ → «Instalar aplicación» (iPhone: Safari → Compartir → «Agregar a inicio»).
 
-Generado a partir del servidor «Reportes de Operaciones». Versión v30.
+Generado a partir del servidor «Reportes de Operaciones». Versión v31.
