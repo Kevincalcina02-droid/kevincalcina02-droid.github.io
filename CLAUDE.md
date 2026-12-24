@@ -4,7 +4,7 @@ Este repositorio publica **dos apps distintas** en el mismo sitio de GitHub Page
 
 | App | Carpeta | Servidor (Apps Script) | Datos en el teléfono |
 |---|---|---|---|
-| **Operaciones — Bloc de notas** | raíz `/` (`index.html`, `sw.js`, `manifest.webmanifest`, íconos) | «Reportes de Operaciones» | `localStorage` `ro:*`, `ro-tok`; IndexedDB `ro-app` |
+| **Operaciones — Bloc de notas** | raíz `/` (`index.html`, `sw.js`, `manifest.webmanifest`, íconos) | «Reportes de Operaciones» | `localStorage` `ro:*`, `ro-tok`; IndexedDB `ro-app`, `ro-app-fotos` (fotos de las notas) |
 | **Prevención — Carpeta y papeles diarios** | `/prevencion/` (todo lo suyo está ahí) | «Registro de Prevención» | `localStorage` `prev.*`; IndexedDB `prevencion-app` |
 | **Hidrojet — App Operador** | `/hidrojet-operador/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
 | **Hidrojet — App Supervisor** | `/hidrojet-supervisor/` | «Informes Hidrojet - Contrato 4600031622» | `localStorage` `mi_hj_*`; IndexedDB `mi_hj_srv` |
