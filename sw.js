@@ -1,5 +1,5 @@
-/* App del capataz: abre sin internet. Versión v32 */
-var V="ro-app-v32",SHELL=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable.png"],
+/* App del capataz: abre sin internet. Versión v33 */
+var V="ro-app-v33",SHELL=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable.png"],
 LIBS=["https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js","https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"];
 self.addEventListener("install",function(e){e.waitUntil(caches.open(V).then(function(c){return c.addAll(SHELL).then(function(){return Promise.all(LIBS.map(function(u){return fetch(u,{mode:"cors"}).then(function(r){if(r.ok)return c.put(u,r)}).catch(function(){})}))})}).then(function(){return self.skipWaiting()}))});
 self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k.indexOf("ro-app-")===0&&k!==V}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});
